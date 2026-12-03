@@ -5,7 +5,7 @@ import ast,json,os,re,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]
 def run(*args):subprocess.run(list(map(str,args)),cwd=ROOT,check=True)
 def main():
- for base in ['build','desktop','scripts','tests','experimental','rootfs','branding','ai-tools','patches','templates']:
+ for base in ['build','desktop','scripts','tests','experimental','rootfs','branding','ai-tools','patches','templates','wsl']:
   for p in (ROOT/base).rglob('*'):
    if not p.is_file() or any(x in p.parts for x in ['target','__pycache__','.git']):continue
    if p.suffix=='.py':ast.parse(p.read_text(),filename=str(p))

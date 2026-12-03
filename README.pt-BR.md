@@ -36,6 +36,7 @@ A Store oferece ferramentas como Codex, Claude Code, Grok Build e VS Code, além
 | Raspberry Pi 4 por USB | ARM64 | Imagem 0.11.1 gerada; teste físico dessa revisão ainda pendente |
 | Parallels no Apple Silicon | ARM64 | Imagem gerada; monitores estendidos e cliques alinhados confirmados na VM de desenvolvimento |
 | PCs Intel e AMD de 64 bits | x86-64 / AMD64 | Compilação em andamento; sem release inicializável validada |
+| Windows com WSL2 | AMD64 ou ARM64 | Destinos e instalador experimentais; compilação completa e validação no Windows pendentes; [guia](docs/wsl2.md) |
 | UTM no Apple Silicon | ARM64 | Ambiente histórico de desenvolvimento; revisão atual não validada |
 
 **AMD64 e x86-64 são nomes da mesma arquitetura de 64 bits para Intel e AMD. ARM64 é outra arquitetura.** As imagens do Pi e do Parallels têm requisitos de boot diferentes.
@@ -56,6 +57,7 @@ Outros destinos:
 ```sh
 ./bravion build --target parallels-arm64 --storage /caminho/absoluto/build-parallels
 ./bravion build --target amd64 --storage /caminho/absoluto/build-amd64
+./bravion build --target wsl2-amd64 --storage /caminho/absoluto/build-wsl
 ```
 
 Um comando prepara o ambiente isolado, baixa e verifica fontes, compila o sistema e o desktop, aplica os ajustes, gera a imagem, compacta e executa verificações de integridade e boot. Não é necessário compilar pacotes ou montar imagens manualmente.
@@ -63,6 +65,12 @@ Um comando prepara o ambiente isolado, baixa e verifica fontes, compila o sistem
 Use um diretório exclusivo por arquitetura e revisão de fontes, com **pelo menos 80 GiB livres**. Prefira SSD e 8–16 GiB de RAM no Docker. A compilação emulada de AMD64 em um Mac ARM pode demorar bastante. `--jobs 1` reduz a pressão de memória.
 
 O destino Parallels encontra o ISO oficial ARM64 dos Tools na instalação local do Mac; em outro ambiente, informe `--tools-iso /caminho/prl-tools-lin-arm.iso`. Esse componente proprietário não está no repositório.
+
+Para Windows, `wsl2-amd64` e `wsl2-arm64` geram um sistema `.wsl` com instalador
+PowerShell, systemd e criação de conta no terminal. O Windows fornece o kernel,
+a rede e o WSLg para janelas de aplicativos. Esses destinos não geram disco de
+boot; a validação do arquivo não substitui os testes no Windows. Consulte o
+[guia WSL2](docs/wsl2.md). Ainda não há um binário WSL publicado.
 
 ```sh
 ./bravion status --storage /caminho/absoluto/build-pi4

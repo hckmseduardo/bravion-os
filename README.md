@@ -51,6 +51,7 @@ The store offers Codex, Claude Code, Grok Build, VS Code, and optional desktop c
 | Raspberry Pi 4, USB boot | ARM64 / AArch64 | 0.11.1 image generated; physical boot of this revision still needs verification |
 | Parallels on Apple Silicon | ARM64 / AArch64 | 0.11.1 image generated; extended monitors and correct clicks confirmed in the working VM |
 | Intel and AMD 64-bit PCs | x86-64 / AMD64 | Toolchain build in progress; **no bootable release yet** |
+| Windows with WSL2 | AMD64 or ARM64 | Experimental rootfs build targets and installer; full build and Windows validation pending; [guide](docs/wsl2.md) |
 | UTM on Apple Silicon | ARM64 / AArch64 | Historical development target; current revision not validated |
 
 **AMD64 means x86-64 for both Intel and AMD processors. It does not mean ARM64.** The Raspberry Pi image and the Apple Silicon VM image have different boot requirements and are not interchangeable.
@@ -110,6 +111,9 @@ Install Docker, then choose a target and a dedicated storage directory:
 
 # Intel / AMD 64-bit PC
 ./bravion build --target amd64 --storage /path/to/build-amd64
+
+# Windows WSL2 edition (use wsl2-arm64 for Windows on ARM)
+./bravion build --target wsl2-amd64 --storage /path/to/build-wsl
 ```
 
 The command creates the isolated builder, downloads and verifies sources, builds LFS and the desktop, applies corrections, compiles the Rust store, packages a content-sized disk, compresses it, and runs integrity and boot checks. **No manual package compilation or intermediate image assembly is required.** Outputs appear in `<storage>/outputs`; status is available through:
@@ -121,6 +125,12 @@ The command creates the isolated builder, downloads and verifies sources, builds
 Re-run the same build command to resume completed stages. A storage directory belongs to one target. Corrections limited to stages that have never started can resume automatically. An incomplete LFS stage also validates individual package checkpoints; compiled or started recipes remain protected. Changes to verified prior inputs require a new directory. Start with `--jobs 1` on memory-constrained machines. Allow **at least 80 GiB free disk space** and preferably 8–16 GiB of builder RAM. Emulated builds can take substantially longer than native builds.
 
 Docker must support privileged Linux containers and the requested architecture. Parallels builds obtain the official ARM64 Tools ISO from the local Mac installation, or from `--tools-iso /path/to/prl-tools-lin-arm.iso`; this proprietary input is not in the repository. Flashing/importing and first-boot account setup happen after generation.
+
+The WSL2 targets export a `.wsl` root filesystem and PowerShell installer for
+Windows, with systemd and terminal account setup. They skip kernel compilation
+and disk assembly; archive validation does not replace a real Windows smoke
+test. WSLg can provide individual application windows. See the
+[WSL2 guide](docs/wsl2.md) for installation, limitations and validation status.
 
 See the [build guide](docs/building.md) for prerequisites, checkpoints, logs, and validation scope. Pinned inputs and automated generation do not imply bit-for-bit reproducibility. Brave and its runtime are provisioned from the current signed Flathub refs at configuration time; `/usr/share/bravion/flatpak-build.txt` records the installed commits. Fresh builds can therefore contain different Flatpak versions.
 
@@ -136,6 +146,7 @@ desktop/              Desktop integration and image packaging
 desktop/generated/    Package scripts recovered from the working desktop build
 patches/cosmic/        Extended-display pointer fix, tests, and display layout
 experimental/amd64/   Separate x86-64 LFS bootstrap; not a release image
+wsl/                  WSL2 rootfs configuration, packaging and Windows scripts
 scripts/              Repository checks and patch application
 docs/                 Installation, build, and release guidance
 ```

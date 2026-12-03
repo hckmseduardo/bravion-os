@@ -45,9 +45,41 @@ The packaging test reused a prepared root. It does **not** prove the new source 
 - Full AMD64 system compilation and boot.
 - Fresh-account graphical and physical hardware tests of newly generated images.
 
-A build only reports `IMAGE_COMPLETE` after every stage, compression, checksum verification, and boot probe succeeds. Per-target artifact reports explicitly record graphical and physical tests as false until independently performed.
+Bootable-image builds only report `IMAGE_COMPLETE` after every stage, compression,
+checksum verification, and boot probe succeeds. Their artifact reports explicitly
+record graphical and physical tests as false until independently performed.
+WSL2 archive validation has a separate scope, described below.
 
 14. The desktop and base source caches can share archive inodes. The WPA D-Bus recipe now skips its redundant copy when source and destination are the same file. A regression reproduces the failure using hard links; the corrected recipe passed and the clean Pi build advanced to COSMIC compilation. Existing build-state input migration was limited to this verified failure boundary and recorded outside the public repository.
 15. The next image configuration installs `com.brave.Browser` as a system Flatpak, with its Freedesktop runtime and related extensions, and bundles the signed official Flathub and COSMIC remote descriptors. In the native ARM64 LFS test root the installation completed and the browser executable and runtime were verified. A build receipt records installed refs and commits. Graphical browser launch in the new images is still pending. Per-user remote initialization supports COSMIC applet discovery; the system installation supplies Brave to every account.
 
 16. Launcher regression tests were unintentionally treated as shared image inputs. The evaluator now excludes `desktop/tests` from payload fingerprints; a regression proves that changing a test does not invalidate compiled foundations. Existing build-state normalization was verified against the original immutable source and evaluator, with no recipe changes, before resuming. Unknown non-test build inputs still invalidate all affected stages.
+
+## Experimental WSL2 targets — 2026-12-03
+
+Implemented `wsl2-amd64` and `wsl2-arm64` source-build targets, gzip `.wsl`
+packaging, modern WSL configuration, first-run account creation, a PowerShell
+importer and a separate Windows smoke script. WSL2 builds skip the guest kernel
+and disk partitions. They include the source-built developer tools and apps;
+systemd starts a terminal environment with WSL-managed networking and WSLg audio.
+
+Local verification passed:
+
+- `./bravion check`: 59 Python tests, two launcher tests, growth checks, eight
+  standalone Rust tests and source/recipe/manifest checks.
+- Fifteen WSL-specific Python tests cover target routing, both architecture
+  archive roundtrips, credentials and runtime-data exclusion, setuid permissions,
+  checksum corruption, overwrite refusal, build fingerprints and account recovery.
+- PowerShell 7.7 executed the real installer with a fake `wsl.exe`, covering
+  parsing, WSL2 arguments, paths with spaces, version/architecture/checksum
+  rejection, existing data, failed import/setup and default-user verification.
+- Actionlint and whitespace checks passed. A Windows PowerShell 5.1 installer
+  test job is configured in source CI; that hosted job has not run yet.
+
+Archive roundtrips use tiny synthetic filesystem fixtures. They are not Linux
+images or downloadable operating systems. No full WSL source compilation,
+real Windows import, first login, sudo session or GUI app launch was performed.
+Those remain required before calling this a validated Windows release. Build
+reports retain `windows_import_tested`, `windows_first_boot_tested`,
+`wslg_app_launch_tested` and `hardware_acceleration_tested` as false. See
+[wsl2.md](wsl2.md) for the actual Windows validation procedure.

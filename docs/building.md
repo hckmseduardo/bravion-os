@@ -28,8 +28,16 @@ Targets:
 | `pi4-arm64` | `linux/arm64` | Pi 4 USB `.img.xz` |
 | `parallels-arm64` | `linux/arm64` | Apple Silicon `.pvm.zip` |
 | `amd64` | `linux/amd64` | Intel/AMD 64-bit EFI `.img.xz` |
+| `wsl2-amd64` | `linux/amd64` | Windows Intel/AMD `.wsl` root filesystem |
+| `wsl2-arm64` | `linux/arm64` | Windows on ARM `.wsl` root filesystem |
 
 The Parallels build requires the official ARM64 Tools ISO. On a Mac with Parallels installed, the CLI discovers it automatically. Otherwise pass `--tools-iso /absolute/path/prl-tools-lin-arm.iso`. Obtain it through your own licensed installation. The source repository does not contain it.
+
+WSL2 builds skip the kernel and disk-image stages and export a gzip-compressed
+`.wsl` file, checksum and Windows scripts. They retain the source-built libraries
+and applications. Their artifact check validates archive contents and configuration;
+it does not run QEMU or prove a Windows import. Follow [wsl2.md](wsl2.md) for the
+Windows requirements, installation and separate smoke test.
 
 ## Automatic stages
 
@@ -60,7 +68,12 @@ Compilation is a long-running task; an ARM Mac emulating AMD64 can take substant
 
 ## What completion means
 
-`IMAGE_COMPLETE` is printed only after the final artifact checks pass. A boot probe proves kernel/systemd startup and initiation of the setup service, not a complete graphical login or physical-device compatibility. Artifact reports keep those independent tests explicitly separate. See [installation.md](installation.md) for testing the result.
+`IMAGE_COMPLETE` is printed only after the final artifact checks pass. For bootable
+images, a boot probe proves kernel/systemd startup and initiation of the setup
+service, not a complete graphical login or physical-device compatibility. WSL2
+targets validate their exported archives and explicitly mark Windows import,
+first login and app launch as untested. Artifact reports keep those independent
+tests separate. See [installation.md](installation.md) and [wsl2.md](wsl2.md).
 
 ## GitHub Actions
 

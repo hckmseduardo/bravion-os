@@ -10,6 +10,8 @@ on:
           - pi4-arm64
           - parallels-arm64
           - amd64
+          - wsl2-amd64
+          - wsl2-arm64
       storage_root:
         description: Dedicated build storage parent on the worker
         required: true
@@ -24,7 +26,7 @@ jobs:
   image:
     # Register trusted native workers with these project-specific labels.
     # Untrusted pull requests never run on these workers.
-    runs-on: [self-hosted, '${{ inputs.target == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    runs-on: [self-hosted, '${{ (inputs.target == ''amd64'' || inputs.target == ''wsl2-amd64'') && ''bravion-amd64'' || ''bravion-arm64'' }}']
     timeout-minutes: 4320
     env:
       BRAVION_TARGET: ${{ inputs.target }}

@@ -25,3 +25,10 @@ This edition is under construction and has no verified bootable release yet. The
 ## Check a new image
 
 Confirm first-boot account setup, Ethernet/Wi-Fi and DNS, graphical login, keyboard/mouse, extended displays where supported, browser startup, audio input/output, and tool installation from Bravion Store. Report the exact version, architecture, hardware/hypervisor, error, and reproduction steps. Remove credentials and personal data from logs.
+
+## Windows WSL2
+
+Experimental Windows rootfs targets and their PowerShell installer are documented
+in [wsl2.md](wsl2.md). They require a separate `.wsl` build; Pi and Parallels disk
+images cannot be imported as WSL distributions. A published WSL binary and actual
+Windows compatibility validation are still pending.

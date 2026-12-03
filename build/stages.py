@@ -43,7 +43,7 @@ def sources(target):
  assert checksum('/build/pi/linux-ab437207.tar.gz')=='a9b89c16608aa9c7fedd49e68715e1225a8a333f6e36cd9c4fecb48726b41f72'
  assert checksum('/build/pi/wifi-firmware.tar.gz')=='a8fcbcd42240d3b127aa946514c3678332dbca94e350f1711cbf98a39ed07b36'
 def lfs(target):
- scripts=REPO/('experimental/amd64/scripts' if target=='amd64' else 'build/scripts')
+ scripts=REPO/('experimental/amd64/scripts' if target in {'amd64','wsl2-amd64'} else 'build/scripts')
  # Normalize the experimental directory convention into the common builder API.
  dest=Path('/build/scripts');dest.mkdir(exist_ok=True)
  for p in scripts.iterdir():
@@ -54,9 +54,9 @@ def lfs(target):
  # Bootstrap uses the scripts just staged above, for the correct CPU architecture.
  text=(REPO/'build/bootstrap.sh').read_text().replace('cp -a /workspace/build/scripts /build/scripts','true # scripts staged by pipeline')
  text=text.replace('CONFIG_SITE=/build/lfs/usr/share/config.site', 'CFLAGS=\"-O2 -g0\" CXXFLAGS=\"-O2 -g0\" LDFLAGS=-Wl,--no-keep-memory CONFIG_SITE=/build/lfs/usr/share/config.site')
- text=text.replace('aarch64-lfs-linux-gnu','x86_64-lfs-linux-gnu' if target=='amd64' else 'aarch64-lfs-linux-gnu').replace('MAKEFLAGS=-j2',f'MAKEFLAGS=-j{JOBS}')
+ text=text.replace('aarch64-lfs-linux-gnu','x86_64-lfs-linux-gnu' if target in {'amd64','wsl2-amd64'} else 'aarch64-lfs-linux-gnu').replace('MAKEFLAGS=-j2',f'MAKEFLAGS=-j{JOBS}')
  Path('/build/bootstrap-current.sh').write_text(text)
- if target=='amd64':(BASE/'lib64').mkdir(exist_ok=True)
+ if target in {'amd64','wsl2-amd64'}:(BASE/'lib64').mkdir(exist_ok=True)
  if not Path('/build/done/chapter06-gcc-pass2.sh').exists():run('bash','/build/bootstrap-current.sh')
  # Mount virtual filesystems only inside the dedicated LFS root.
  for d in ['dev','proc','sys','run','build-scripts','build-logs','build-done']:(BASE/d).mkdir(parents=True,exist_ok=True)
@@ -159,6 +159,11 @@ def desktop_package_order(target,packages):
   ordered.insert(next(i for i,p in enumerate(ordered) if p['name']=='libdrm'),pci)
  return ordered
 def desktop_recipe(target,script):
+ if target.startswith('wsl2-'):
+  # WSLg supplies the display server. Ship portable software rendering first;
+  # hardware D3D12 acceleration requires a separately validated Mesa build.
+  script=script.replace('-Dvc4=enabled','-Dvc4=disabled')
+  script=script.replace('-Dgallium-drivers=vc4,v3d,virgl,softpipe','-Dgallium-drivers=softpipe').replace('-Dvulkan-drivers=broadcom','-Dvulkan-drivers=')
  if target=='amd64':
   for driver in ['intel','radeon','amdgpu','nouveau','vmwgfx']:
    script=script.replace('-D'+driver+'=disabled','-D'+driver+'=enabled')
@@ -232,12 +237,15 @@ def branding(target):
  assert not (ROOT/'var/lib/pi-lfs/setup-complete').exists()
  assert not any((ROOT/'home').iterdir())
  for script in ['strip-debug.py','normalize_target.py']:run('python3',REPO/'desktop'/script)
-def package(target):run('bash',REPO/'desktop/package-desktop.sh',env=dict(os.environ,BRAVION_TARGET=target,BRAVION_ROOT=str(ROOT)))
-def compress(target):run('python3',REPO/'scripts/artifacts.py','compress',target)
-def verify_artifacts(target):run('python3',REPO/'scripts/artifacts.py','verify',target)
+def wsl_configuration(target):run('python3',REPO/'wsl/image.py','configure',target,'--root',ROOT)
+def package(target):
+ if target.startswith('wsl2-'):run('python3',REPO/'wsl/image.py','package',target,'--root',ROOT)
+ else:run('bash',REPO/'desktop/package-desktop.sh',env=dict(os.environ,BRAVION_TARGET=target,BRAVION_ROOT=str(ROOT)))
+def compress(target):run('python3',REPO/('wsl/image.py' if target.startswith('wsl2-') else 'scripts/artifacts.py'),'compress',target)
+def verify_artifacts(target):run('python3',REPO/('wsl/image.py' if target.startswith('wsl2-') else 'scripts/artifacts.py'),'verify',target)
 def main():
- p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('target',choices=['pi4-arm64','parallels-arm64','amd64']);a=p.parse_args()
- expected='x86_64' if a.target=='amd64' else 'aarch64'
+ p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('target',choices=['pi4-arm64','parallels-arm64','amd64','wsl2-amd64','wsl2-arm64']);a=p.parse_args()
+ expected='x86_64' if a.target in {'amd64','wsl2-amd64'} else 'aarch64'
  if os.geteuid()!=0 or os.uname().machine!=expected or not Path('/storage').is_dir():raise SystemExit('Use ./bravion build in the isolated target builder.')
  functions={name.replace('_','-'):value for name,value in globals().items() if callable(value)}
  if a.stage not in functions:raise SystemExit('Unknown stage: '+a.stage)

@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 022
 [[ $EUID == 0 && $# == 1 && -d /storage && -d /workspace ]]
-case "$1" in pi4-arm64|parallels-arm64|amd64) ;; *) exit 2;; esac
+case "$1" in pi4-arm64|parallels-arm64|amd64|wsl2-amd64|wsl2-arm64) ;; *) exit 2;; esac
 # A regular, newly-created sparse file stores the Linux filesystem on any host.
 # No physical drive is selected, partitioned, or formatted by this script.
 exec 9>/storage/build.lock

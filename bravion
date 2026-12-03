@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,json,os,shlex,shutil,subprocess,sys
 ROOT=Path(__file__).resolve().parent
-PLATFORMS={'pi4-arm64':'linux/arm64','parallels-arm64':'linux/arm64','amd64':'linux/amd64'}
+PLATFORMS={'pi4-arm64':'linux/arm64','parallels-arm64':'linux/arm64','amd64':'linux/amd64','wsl2-amd64':'linux/amd64','wsl2-arm64':'linux/arm64'}
 def main():
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
  b=sub.add_parser('build');b.add_argument('--target',choices=PLATFORMS,required=True);b.add_argument('--storage',type=Path,required=True);b.add_argument('--jobs',type=int,default=1);b.add_argument('--tools-iso',type=Path);b.add_argument('--dry-run',action='store_true')

@@ -5,6 +5,8 @@
 *.img.xz
 *.hds
 *.qcow2
+*.wsl
+*.wsl.sha256
 *.iso
 *.pvm/
 *.utm/

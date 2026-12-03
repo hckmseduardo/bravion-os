@@ -16,9 +16,10 @@ FILES={
  'cosmic':['desktop/cosmic-build.sh','scripts/apply-cosmic-patches.py','patches/cosmic','desktop/hydrate-wallpapers.py'],
  'configuration':['desktop/network-audio-configure.sh','desktop/pi_desktop_setup.py','desktop/pi-wifi-country.service','desktop/cosmic-integration.sh','desktop/brave-launcher.sh','desktop/flatpak-install.sh','rootfs','scripts/parallels-tools.py','build/pi_setup.py','build/runtimes.json'],
  'branding':['ai-tools','branding','licenses','LICENSE','THIRD_PARTY.md','research/LFS-MIT-license.html','desktop/strip-debug.py','desktop/normalize_target.py'],
- 'package':['desktop/package-desktop.sh'],
- 'compress':['scripts/artifacts.py','templates'],
- 'verify-artifacts':['scripts/artifacts.py','scripts/boot-probe.py'],
+ 'wsl-configuration':['wsl'],
+ 'package':['desktop/package-desktop.sh','wsl'],
+ 'compress':['scripts/artifacts.py','templates','wsl'],
+ 'verify-artifacts':['scripts/artifacts.py','scripts/boot-probe.py','wsl'],
 }
 def canonical_ast(value):
  # Python 3.12 added empty type_params fields; ignore absent/empty fields so
@@ -29,7 +30,7 @@ def canonical_ast(value):
  if isinstance(value,bytes):return {'bytes':value.hex()}
  return value
 def ast_text(node):return json.dumps(canonical_ast(node),sort_keys=True,separators=(',',':'))
-SOURCE_DIRS=['build','desktop','kernel','patches','rootfs','ai-tools','branding','scripts','research','templates','licenses','experimental/amd64']
+SOURCE_DIRS=['build','desktop','kernel','patches','rootfs','ai-tools','branding','scripts','research','templates','licenses','experimental/amd64','wsl']
 def expanded(repo,paths):
  result=[]
  for name in paths:
@@ -59,7 +60,7 @@ def stage_fingerprints(repo,target,include_lfs_packages=True):
    pending+=sorted({n.id for n in ast.walk(node) if isinstance(n,ast.Name) and n.id in functions}-seen)
   h.update(ast_text(functions['main']).encode())
   paths=list(files)
-  if stage=='lfs' and include_lfs_packages:paths.append('experimental/amd64/scripts' if target=='amd64' else 'build/scripts')
+  if stage=='lfs' and include_lfs_packages:paths.append('experimental/amd64/scripts' if target in {'amd64','wsl2-amd64'} else 'build/scripts')
   for p in sorted(set(expanded(repo,paths)+shared)):
    if '__pycache__' in p.parts or 'target' in p.relative_to(repo).parts:continue
    if p.is_dir() and not p.is_symlink():continue
@@ -81,7 +82,7 @@ def stage_fingerprints(repo,target,include_lfs_packages=True):
 
 def lfs_inputs(repo,target):
  repo=Path(repo)
- directory=repo/('experimental/amd64/scripts' if target=='amd64' else 'build/scripts')
+ directory=repo/('experimental/amd64/scripts' if target in {'amd64','wsl2-amd64'} else 'build/scripts')
  packages=[]
  for item in json.loads((directory/'order.json').read_text()):
   if not item['page'].startswith(('chapter05/','chapter06/','chapter07/','chapter08/')):continue

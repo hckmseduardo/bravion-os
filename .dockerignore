@@ -8,6 +8,7 @@ outputs
 *.xz
 *.hds
 *.qcow2
+*.wsl
 *.iso
 *.pvm
 *.utm

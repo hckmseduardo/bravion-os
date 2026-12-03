@@ -2,11 +2,15 @@
 """Checkpointed source-to-image build, executed inside the isolated builder."""
 from pathlib import Path
 import argparse, datetime, hashlib, json, os, subprocess, stat
-TARGETS={'pi4-arm64':'aarch64','parallels-arm64':'aarch64','amd64':'x86_64'}
+TARGETS={'pi4-arm64':'aarch64','parallels-arm64':'aarch64','amd64':'x86_64','wsl2-amd64':'x86_64','wsl2-arm64':'aarch64'}
 STEPS=('sources','lfs','blfs','kernel','desktop','runtimes','desktop-packages','cosmic','configuration','branding','package','compress','verify-artifacts')
 def plan(target):
  if target not in TARGETS:raise ValueError('Unknown image target: '+target)
- return [(name,['python3','/workspace/build/stages.py',name,target]) for name in STEPS]
+ steps=list(STEPS)
+ if target.startswith('wsl2-'):
+  steps.remove('kernel')
+  steps.insert(steps.index('package'),'wsl-configuration')
+ return [(name,['python3','/workspace/build/stages.py',name,target]) for name in steps]
 def atomic_json(path,value):
  tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(value,indent=2)+'\n');tmp.replace(path)
  if path.name=='status.json' and os.environ.get('BRAVION_STATUS'):
@@ -78,7 +82,7 @@ def source_digest(repo):
  h=hashlib.sha256();h.update((repo/'VERSION').read_bytes())
  for name in ['bravion','.dockerignore','LICENSE','THIRD_PARTY.md']:
   p=repo/name;h.update(name.encode());h.update(str(stat.S_IMODE(p.stat().st_mode)).encode());h.update(p.read_bytes())
- for directory in ['build','desktop','kernel','patches','rootfs','ai-tools','branding','scripts','research','templates','licenses','experimental/amd64']:
+ for directory in ['build','desktop','kernel','patches','rootfs','ai-tools','branding','scripts','research','templates','licenses','experimental/amd64','wsl']:
   for p in sorted((repo/directory).rglob('*')):
    if (p.is_file() or p.is_symlink()) and '__pycache__' not in p.parts and 'target' not in p.parts:
     h.update(str(p.relative_to(repo)).encode());h.update(str(stat.S_IMODE(p.lstat().st_mode)).encode())
