@@ -1,0 +1,53 @@
+name: Daily image releases
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Public image target (AMD64 is experimental)
+        type: choice
+        default: all
+        options: [all, pi4-arm64, amd64]
+
+permissions:
+  contents: read
+
+# Serialize daily and manual releases; a failed run never advances the baseline.
+concurrency:
+  group: daily-image-releases
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0 # An unfinished draft can refer to an earlier documentation-only commit.
+          persist-credentials: false
+      - name: Find image inputs without a published release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_TARGET: ${{ inputs.target || 'all' }}
+        run: python3 .github/scripts/image_release.py plan --target "$IMAGE_TARGET"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/release-image.yml
+    with:
+      target: ${{ matrix.target }}
+      fingerprint: ${{ matrix.fingerprint }}
+      source_sha: ${{ matrix.source_sha }}

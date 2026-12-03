@@ -64,6 +64,67 @@ Compilation is a long-running task; an ARM Mac emulating AMD64 can take substant
 
 ## GitHub Actions
 
-`Source checks` runs on pushes and pull requests using a hosted Ubuntu worker. `Generate image` provides a workflow-dispatch entry point for a trusted self-hosted worker; once started, it runs the same automatic CLI through final image validation.
+`Source checks` runs on pushes and pull requests using a hosted Ubuntu worker.
 
-Register native Docker-capable workers with the custom labels `bravion-arm64` or `bravion-amd64`, and make the selected storage parent writable by the worker account. This is a one-time infrastructure prerequisite, not a manual operating-system build stage. Parallels builds also need the official local ISO at the automatic Mac discovery path. The workflow retains images on the worker and does not upload proprietary components or publish a release automatically. A hosted runner is not promised to have sufficient resources for the complete build.
+### Daily public images
+
+`Daily image releases` (`.github/workflows/nightly-images.yml`) checks `main` every
+day at **03:17 UTC**. GitHub can delay scheduled jobs. After this workflow is merged
+into the default branch, it can also be started from Actions → Daily image releases
+→ Run workflow, selecting all targets or a single target.
+
+- Public targets are Raspberry Pi 4 ARM64 and **experimental AMD64**. Each target
+  publishes independently; a failed target does not prevent the other release.
+- The planner fingerprints tracked image inputs: source contents, paths, executable
+  modes, symlinks, `VERSION`, and release tooling. Documentation-only and test-only
+  commits do not trigger recompilation. Untracked build output is ignored.
+- A target is skipped only when those inputs already have a complete published
+  release. A first run, missing release or failed build is retried. There is no
+  timestamp cutoff that could lose changes during a failed or delayed run.
+- Changed inputs use new storage. Retrying identical inputs resumes their existing
+  checkpoints. Builds run for at most 23 hours per attempt; a later daily run or
+  manual retry can resume a longer build. Never bypass checkpoint validation.
+- The existing `./bravion build` must pass compilation, packaging, SHA-256, archive
+  integrity and the kernel/first-boot service boot probe. Release staging verifies
+  the compressed image against its validation report and checksum again.
+- Compressed images, validation reports, optional boot logs, source provenance and
+  `SHA256SUMS` are transferred to a hosted publisher. Raw images and build storage
+  stay on the native worker. Files over 1,900 MiB are split into ordered parts,
+  with `REASSEMBLE.txt` instructions and a checksum of the reconstructed image.
+- Assets are uploaded to a **draft** and only published as a development
+  **prerelease** after every remote asset is present. Failed uploads leave a draft
+  for retry. Existing public assets are never overwritten. Releases use tags of
+  the form `nightly-<target>-<input fingerprint>`, pointing at the exact build
+  commit. These builds do not imply verified graphical login or physical hardware
+  compatibility, and do not replace stable releases.
+
+### Worker setup
+
+Register trusted native **Linux** workers in this repository with the custom label
+`bravion-arm64` (AArch64) or `bravion-amd64` (x86-64). Each needs Python 3.11+, Bash,
+Git, XZ, access to privileged Docker, at least 80 GiB free for a fresh build and
+preferably 8–16 GiB RAM. No native workers were registered when this workflow was
+prepared; registering them is required before image jobs can execute.
+
+Make `/var/lib/bravion-builds` writable by the worker account, or set the repository
+Actions variable `BRAVION_STORAGE_ROOT` to another dedicated storage parent.
+Daily storage is `<parent>/nightly-<target>-<input fingerprint>`. Retain failed
+storage when resuming; after successful publication, old build directories can
+be archived or removed by the operator to recover space. The workflow does not
+automatically delete build state. Temporary Actions transfer artifacts expire
+after seven days; published GitHub Release assets remain available.
+
+The planner and native compiler have read-only repository permissions. Only the
+hosted publication job receives `contents: write`, using the built-in
+`GITHUB_TOKEN`; no personal token is needed. Image jobs only accept `main` and
+never run untrusted pull requests. Native builds share the existing per-target
+concurrency lock with manual builds.
+
+### Manual and Parallels images
+
+`Generate image` keeps its existing workflow-dispatch entry point for all three
+targets and retains outputs on the worker. Parallels requires the official local
+Tools ISO at the automatic Mac discovery path. It remains a manual, local-output
+build because the Tools are proprietary operator-supplied inputs; it is excluded
+from automatic public releases. A hosted worker is not promised to have enough
+disk, RAM or time for full operating-system compilation.
