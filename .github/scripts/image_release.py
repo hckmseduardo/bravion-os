@@ -53,22 +53,43 @@ def marker(target, digest):
     return f'<!-- bravion-image:{identity(target, digest)} -->'
 
 
-def api(path):
+def api(path, data=None):
     request = urllib.request.Request(
         os.environ.get('GITHUB_API_URL', 'https://api.github.com') + path,
+        data=json.dumps(data).encode() if data is not None else None,
         headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                 'Content-Type': 'application/json',
                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
-        if error.code == 404:
+        error.close()
+        if error.code == 404 and data is None:
             return None
         raise RuntimeError(f'GitHub API failed with HTTP {error.code}; refusing to assume no release') from None
 
 
 def release_for(repository, tag):
     return api(f'/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe="")}')
+
+
+def tag_for(repository, tag):
+    return api(f'/repos/{repository}/git/ref/tags/{urllib.parse.quote(tag, safe="")}')
+
+
+def tag_commit(reference):
+    if reference['object']['type'] != 'commit':
+        raise ValueError('Expected a lightweight image release tag')
+    return reference['object']['sha']
+
+
+def ensure_source_tag(repository, tag, source):
+    reference = tag_for(repository, tag)
+    if reference is None:
+        reference = api(f'/repos/{repository}/git/refs', {'ref': 'refs/tags/' + tag, 'sha': source})
+    if tag_commit(reference) != source:
+        raise ValueError('Release tag points at a different source commit; refusing to move it')
 
 
 def published(release, target, digest):
@@ -85,15 +106,17 @@ def plan(repo, target, repository, lookup=release_for):
     sha = git(repo, 'rev-parse', 'HEAD').decode().strip()
     entries = []
     for name in TARGETS if target == 'all' else [target]:
-        release = lookup(repository, identity(name, digest))
+        tag = identity(name, digest)
+        release = lookup(repository, tag)
         if published(release, name, digest):
             print(f'{name}: inputs already released; skipping compilation')
             continue
         if release and not release.get('draft'):
             raise ValueError('Existing public release is incomplete; restore its assets before retrying')
-        # A retry of an unfinished draft keeps the original tag's source commit,
-        # even if documentation-only commits have since landed on main.
-        source = release['target_commitish'] if release else sha
+        # Read-only tokens may not see drafts. Persist the source in a public Git
+        # tag before creating a draft, so retries can always recover its commit.
+        reference = tag_for(repository, tag)
+        source = tag_commit(reference) if reference else (release['target_commitish'] if release else sha)
         if not re.fullmatch(r'[0-9a-f]{40}', source):
             raise ValueError('Expected an exact release source commit')
         if source != sha and fingerprint(repo, source) != digest:
@@ -208,6 +231,7 @@ def publish(repo, target, digest, source, destination, repository):
         return
     if release and not release.get('draft'):
         raise ValueError('Refusing to modify an existing incomplete published release')
+    ensure_source_tag(repository, tag, source)
     notes = (f'Bravion OS {manifest["version"]} development image: {target}\n\n'
              f'Source commit: {source}\nImage inputs: {digest}\n\n'
              'Compilation, archive integrity, SHA-256 and kernel/first-boot service checks passed. '

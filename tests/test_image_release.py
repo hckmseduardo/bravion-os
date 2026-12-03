@@ -36,6 +36,9 @@ class ReleaseTests(unittest.TestCase):
         self.commit()
         self.source = self.git('rev-parse', 'HEAD').decode().strip()
         self.digest = m.fingerprint(self.repo)
+        tag_lookup = patch.object(m, 'tag_for', return_value=None)
+        self.tag_lookup = tag_lookup.start()
+        self.addCleanup(tag_lookup.stop)
 
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.DEVNULL)
@@ -110,6 +113,25 @@ class ReleaseTests(unittest.TestCase):
         result = m.plan(self.repo, 'pi4-arm64', 'owner/repo', lambda *_: self.release(draft=True))
         self.assertEqual(result['include'][0]['source_sha'], self.source)
 
+    def test_read_only_planner_recovers_source_when_draft_is_not_visible(self):
+        (self.repo / 'README.md').write_text('new docs')
+        self.commit()
+        self.tag_lookup.return_value = {'object': {'type': 'commit', 'sha': self.source}}
+        result = m.plan(self.repo, 'pi4-arm64', 'owner/repo', lambda *_: None)
+        self.assertEqual(result['include'][0]['source_sha'], self.source)
+
+    def test_source_tag_is_created_before_draft_and_never_moved(self):
+        reference = {'object': {'type': 'commit', 'sha': self.source}}
+        with patch.object(m, 'api', return_value=reference) as api:
+            m.ensure_source_tag('owner/repo', 'nightly-test', self.source)
+            self.assertEqual(api.call_args.args[1], {'ref': 'refs/tags/nightly-test', 'sha': self.source})
+        self.tag_lookup.return_value = reference
+        with patch.object(m, 'api') as api:
+            m.ensure_source_tag('owner/repo', 'nightly-test', self.source)
+            api.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'refusing to move'):
+                m.ensure_source_tag('owner/repo', 'nightly-test', '0' * 40)
+
     def test_api_permission_and_server_errors_are_not_treated_as_no_changes(self):
         with patch.dict(m.os.environ, GH_TOKEN='test-value'):
             for code in [403, 429, 500]:
@@ -166,7 +188,7 @@ class ReleaseTests(unittest.TestCase):
             commands.append(command)
             if 'upload' in command:
                 raise subprocess.CalledProcessError(1, command)
-        with patch.object(m, 'release_for', return_value=None), patch.object(m, 'gh_release', side_effect=fail_upload):
+        with patch.object(m, 'release_for', return_value=None), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release', side_effect=fail_upload):
             with self.assertRaises(subprocess.CalledProcessError):
                 m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
         self.assertTrue(any('create' in command and '--draft' in command for command in commands))
@@ -175,10 +197,10 @@ class ReleaseTests(unittest.TestCase):
     def test_remote_assets_must_all_exist_before_draft_is_published(self):
         _, destination, _ = self.prepared()
         release = {'assets': [{'name': p.name, 'size': p.stat().st_size} for p in destination.iterdir()]}
-        with patch.object(m, 'release_for', side_effect=[None, release]), patch.object(m, 'gh_release') as command:
+        with patch.object(m, 'release_for', side_effect=[None, release]), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release') as command:
             m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
             self.assertIn('--draft=false', command.call_args.args)
-        with patch.object(m, 'release_for', side_effect=[None, {'assets': []}]), patch.object(m, 'gh_release') as command:
+        with patch.object(m, 'release_for', side_effect=[None, {'assets': []}]), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release') as command:
             with self.assertRaises(ValueError):
                 m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
             self.assertFalse(any('edit' in call.args for call in command.call_args_list))
