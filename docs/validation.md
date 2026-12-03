@@ -73,8 +73,30 @@ Local verification passed:
 - PowerShell 7.7 executed the real installer with a fake `wsl.exe`, covering
   parsing, WSL2 arguments, paths with spaces, version/architecture/checksum
   rejection, existing data, failed import/setup and default-user verification.
-- Actionlint and whitespace checks passed. A Windows PowerShell 5.1 installer
-  test job is configured in source CI; that hosted job has not run yet.
+- Actionlint and whitespace checks passed. The Windows PowerShell 5.1 installer
+  job passed on Windows Server 2025 in source CI run
+  [47144946665](https://github.com/hckmseduardo/bravion-os/actions/runs/47144946665).
+
+Follow-up validation on the same day:
+
+- The first native WSL AMD64 build failed during Savannah downloads, before
+  compilation. The redirector and direct server timed out. The listed
+  NetCologne mirror served all four archives with unchanged pins. A fresh
+  storage directory completed source checks and entered the LFS build stage;
+  the failed attempt was preserved. No build-state protection was bypassed.
+- Source CI run [47146033338](https://github.com/hckmseduardo/bravion-os/actions/runs/47146033338)
+  passed the full Rust Store tests, source checks, Windows installer harness and
+  a real WSL2 host probe. The probe imported Debian on a disposable Windows
+  Server 2025 worker, started the AMD64 WSL2 kernel, and checked Windows drive
+  access and DNS. This establishes host availability, not Bravion compatibility.
+- The image workflow now transfers verified AMD64 WSL artifacts to a disposable
+  Windows worker for real import, interactive account creation, default-user
+  login, systemd, sudo and developer tools acceptance. Its report identifies the
+  exact image checksum and source commit. GUI/GPU flags remain false. This
+  Bravion image job has not completed yet.
+- Local checks now include three real PTY harness regressions, covering actual
+  interactive password prompts, diagnostic redaction, child failure, missing
+  prompts and timeout cleanup. These test the acceptance driver, not Windows.
 
 Archive roundtrips use tiny synthetic filesystem fixtures. They are not Linux
 images or downloadable operating systems. No full WSL source compilation,

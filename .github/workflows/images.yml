@@ -17,6 +17,11 @@ on:
         required: true
         default: /var/lib/bravion-builds
         type: string
+      checkpoint_name:
+        description: Optional existing checkpoint directory name under storage_root
+        required: false
+        default: ''
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -26,24 +31,78 @@ jobs:
   image:
     # Register trusted native workers with these project-specific labels.
     # Untrusted pull requests never run on these workers.
-    runs-on: [self-hosted, '${{ (inputs.target == ''amd64'' || inputs.target == ''wsl2-amd64'') && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    runs-on: [self-hosted, '${{ inputs.target == ''wsl2-amd64'' && ''bravion-wsl2-amd64'' || inputs.target == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
     timeout-minutes: 4320
     env:
       BRAVION_TARGET: ${{ inputs.target }}
       BRAVION_STORAGE_ROOT: ${{ inputs.storage_root }}
       BRAVION_RUN_ID: ${{ github.run_id }}
+      BRAVION_CHECKPOINT: ${{ inputs.checkpoint_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Select dedicated checkpoint directory
+        id: storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BRAVION_STORAGE_ROOT" == /* && "$BRAVION_STORAGE_ROOT" != *$'\n'* && "$BRAVION_STORAGE_ROOT" != *$'\r'* ]]
+          checkpoint=${BRAVION_CHECKPOINT:-$BRAVION_RUN_ID-$BRAVION_TARGET}
+          [[ "$checkpoint" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          printf 'directory=%s/%s\n' "$BRAVION_STORAGE_ROOT" "$checkpoint" >> "$GITHUB_OUTPUT"
       - name: Validate source
         run: ./bravion check
       - name: Generate and verify image
         shell: bash
+        env:
+          BRAVION_STORAGE: ${{ steps.storage.outputs.directory }}
         run: |
           set -euo pipefail
+          if [[ -f "$BRAVION_STORAGE/build.lock" ]]; then
+            echo 'Waiting for any active build in this checkpoint directory.'
+            exec 8< "$BRAVION_STORAGE/build.lock"
+            flock --exclusive 8
+            exec 8<&-
+          fi
           ./bravion build --target "$BRAVION_TARGET" \
-            --storage "$BRAVION_STORAGE_ROOT/$BRAVION_RUN_ID-$BRAVION_TARGET" --jobs 1
+            --storage "$BRAVION_STORAGE" --jobs 1
       - name: Report output location
         shell: bash
+        env:
+          BRAVION_STORAGE: ${{ steps.storage.outputs.directory }}
         run: |
-          printf 'Verified image outputs: %s/%s-%s/outputs\n' \
-            "$BRAVION_STORAGE_ROOT" "$BRAVION_RUN_ID" "$BRAVION_TARGET" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Verified image outputs: %s/outputs\n' "$BRAVION_STORAGE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain verified WSL image for Windows acceptance
+        if: startsWith(inputs.target, 'wsl2-')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-${{ inputs.target }}
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            ${{ steps.storage.outputs.directory }}/outputs/*.wsl
+            ${{ steps.storage.outputs.directory }}/outputs/*.wsl.sha256
+            ${{ steps.storage.outputs.directory }}/outputs/*-validation.json
+            ${{ steps.storage.outputs.directory }}/outputs/install.ps1
+            ${{ steps.storage.outputs.directory }}/outputs/test.ps1
+  windows-wsl:
+    if: inputs.target == 'wsl2-amd64'
+    needs: image
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-wsl2-amd64
+          path: wsl-artifacts
+      - name: Import real Bravion image and test account, sudo and tools
+        shell: powershell
+        run: ./tests/test_wsl_image.ps1 -ArtifactDirectory ./wsl-artifacts -ReportPath ./windows-wsl-validation.json
+      - name: Retain independent Windows acceptance report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-wsl2-amd64-validation
+          retention-days: 30
+          path: windows-wsl-validation.json

@@ -42,8 +42,23 @@ Outputs include:
 - an intermediate uncompressed `.tar`, which is not needed for installation.
 
 The manual **Generate image** GitHub workflow also accepts both WSL targets. It
-requires a trusted, registered Docker worker labeled `bravion-amd64` or
-`bravion-arm64`. Selecting a target does not publish a release automatically.
+requires a trusted, registered Docker worker labeled `bravion-wsl2-amd64` for
+AMD64 or `bravion-arm64` for ARM64. The optional `checkpoint_name` reuses a named
+directory under `storage_root`, with the normal target/source protections.
+Selecting a target does not publish a release automatically.
+
+After archive verification, the workflow retains the WSL image, checksum,
+scripts and archive report as a GitHub Actions artifact for seven days. For
+AMD64 it then imports those exact bytes on a disposable Windows Server 2025
+worker, exercises interactive username/password setup through a real terminal,
+restarts the distribution, checks the default UID, and runs the systemd, sudo
+and developer tools smoke checks. Its independent Windows report includes the
+image SHA-256 and source revision. The test password is random, temporary and
+never shipped in a release or printed. Existing distributions are not removed.
+
+This job does not validate GUI rendering or hardware acceleration. Those fields
+remain false in its report. ARM64 still needs an ARM64 build worker and native
+Windows on ARM validation; an AMD64 Windows result cannot validate ARM64.
 
 ## Install on Windows
 
