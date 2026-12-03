@@ -1,15 +1,20 @@
 # Validation record — automatic image pipeline
 
-The automatic pipeline is under clean-build validation. This document separates verified components from an uncompleted full build.
+Validation is recorded separately for each target. The Docker terminal result covers userspace on Docker's host kernel. Disk-image, desktop and hardware checks are recorded below.
 
 ## Docker terminal edition checks on 2026-12-03
 
-- Source checks pass: 54 Python regression tests, two Brave launcher tests, the growth checks and eight standalone Rust tests. Ten container regressions cover target plans, architecture-specific LFS inputs, CLI commands, locked accounts, DNS configuration, archive contents/checksums, runtime architecture and failure reporting.
+- Source checks pass: 57 Python regression tests, two Brave launcher tests, the growth checks and eight standalone Rust tests. Eleven container regressions cover target plans, architecture-specific LFS inputs, CLI commands, locked accounts, DNS configuration, archive contents/checksums, runtime architecture and failure reporting.
 - A native AMD64 Docker test passed using a minimal ELF **test fixture**: runtime image packaging, UID/GID 1000, writable home/workspace, Docker DNS injection, persistent project volume, signal forwarding, rejection of missing developer tools and a checksummed Docker save/load round trip. The fixture is not a Bravion distribution build.
 - GitHub workflow syntax and Compose configuration checks pass. A manual native-worker container workflow is included; no registry upload is performed by it.
 - The first native source-build attempt exposed timeouts on the GNU Savannah download host. The official download mirror responds; source fetching now uses it with the original mandatory MD5/SHA-256 checks. A retry uses fresh storage, preserving checkpoint protections.
 
-A complete LFS container source build has not yet been verified. `ROOTFS_COMPLETE` alone is not a successful runtime build; `CONTAINER_COMPLETE` also requires the real developer-tool smoke test and portable image export. ARM64 runtime execution remains untested here. See [containers.md](containers.md) for commands and scope.
+- The full native AMD64 source build completed from initially empty storage with checkpointed resumes: 22 bootstrap recipes and 88 chroot recipes. Its final compiler target is `x86_64-pc-linux-gnu`.
+- The first run exposed an inherited AMD64 source mismatch: the OpenSSL recipe requires 3.5.9 while the common list contains 3.6.1. A separate checksum-pinned `target-sources` stage now fetches the required archive before LFS. A regression failed before the fix and passed afterwards. Normal Runner auditing accepted only unstarted stage changes; completed compiler fingerprints and every started recipe remained unchanged.
+- The actual `bravion-os:0.12.0-dev-amd64` image passed non-root tool execution, C/Rust compilation, certificate checks, interactive terminal login, Python modules, external DNS/HTTPS/Git, offline user npm/Cargo CLI installation, C++, persistent home/project volumes, clean termination and a checksum-verified Docker save/load round trip. This is independent of the minimal fixture above.
+- `CONTAINER_COMPLETE` succeeded. The portable image, source bundle, checksums and independent validation/acceptance receipts are provided with the [AMD64 development preview](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1). The build's isolated smoke report leaves network testing false; the separate acceptance report records successful external network tests.
+
+ARM64 runtime execution remains untested. See [containers.md](containers.md) for commands and scope.
 
 ## Checks executed on 2026-11-18
 

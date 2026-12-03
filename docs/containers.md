@@ -4,7 +4,18 @@ The **terminal edition** packages Bravion's native Linux From Scratch 13.0 users
 
 Docker supplies the kernel, networking and process isolation. This edition starts a shell or your chosen command. COSMIC, Bravion Store, Flatpak, graphical applications, boot firmware, systemd startup and hardware services are not included. Use the VM/hardware editions for the desktop. There is no apt or distribution package repository; install project dependencies with the included language tools or build native software from source.
 
-**Status: experimental build support.** Source and runtime-packaging checks do not establish that a full LFS source build has completed. No registry image or downloadable container release is promised. See the verification report produced by your build.
+**Status: verified AMD64 development preview.** On 2026-12-03, the native AMD64 build completed all 110 LFS recipe checkpoints from initially empty storage, with protected checkpoint resumes. The resulting image passed the real developer-tool smoke and additional interactive, network, user CLI, persistence, signal and archive-loading checks. ARM64 execution remains unverified.
+
+## Use the AMD64 preview
+
+Download the [portable image and checksum](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1), plus its notices. No source build is required to use the archive:
+
+```sh
+sha256sum -c bravion-os-0.12.0-dev-docker-amd64.tar.gz.sha256
+docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
+```
+
+Then use the persistent workspace commands below. The release includes corresponding sources, build and acceptance reports, provenance and an optional Compose file. No registry image is published. The commands shown use a Linux/WSL shell and require Linux AMD64 container support.
 
 ## Build from source
 
@@ -28,24 +39,24 @@ The certificate bundle comes from the isolated Debian builder, with its exact ch
 
 ## Run your workspace
 
-The build prints the versioned image tag. For version 0.11.1 on AMD64:
+The build prints the versioned image tag. For version 0.12.0-dev on AMD64:
 
 ```sh
 docker run --rm -it --init \
   --mount type=volume,src=bravion-home,dst=/home/bravion \
   --mount type=volume,src=bravion-projects,dst=/workspace \
-  bravion-os:0.11.1-amd64
+  bravion-os:0.12.0-dev-amd64
 
 # Run a single command
-docker run --rm --init bravion-os:0.11.1-amd64 python3 --version
+docker run --rm --init bravion-os:0.12.0-dev-amd64 python3 --version
 ```
 
-Use `0.11.1-arm64` for the ARM64 build. Named volumes retain your home and projects after `--rm` removes the container. Without a volume, changes disappear with the container. Keep the volumes when updating the image; Docker does not replace an existing home volume with the new image's defaults.
+Use `0.12.0-dev-arm64` for the ARM64 build. Named volumes retain your home and projects after `--rm` removes the container. Without a volume, changes disappear with the container. Keep the volumes when updating the image; Docker does not replace an existing home volume with the new image's defaults.
 
 An equivalent Compose configuration is included:
 
 ```sh
-export BRAVION_IMAGE=bravion-os:0.11.1-amd64
+export BRAVION_IMAGE=bravion-os:0.12.0-dev-amd64
 docker compose -f containers/compose.yaml run --rm shell
 ```
 
@@ -65,9 +76,9 @@ Outputs are in `<storage>/outputs`:
 Copy the Docker archive and its sidecar to the destination, then run from their directory:
 
 ```sh
-sha256sum -c bravion-os-0.11.1-docker-amd64.tar.gz.sha256
-docker load --input bravion-os-0.11.1-docker-amd64.tar.gz
-docker run --rm -it --init bravion-os:0.11.1-amd64
+sha256sum -c bravion-os-0.12.0-dev-docker-amd64.tar.gz.sha256
+docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
+docker run --rm -it --init bravion-os:0.12.0-dev-amd64
 ```
 
 The destination must support that Linux architecture. No registry publishing happens during a build. The smoke tests use an isolated network and do not certify external connectivity, AI authentication, graphical sessions or hardware access.

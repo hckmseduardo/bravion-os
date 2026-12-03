@@ -24,7 +24,7 @@ Bravion brings an AI-oriented development workspace to a Linux system built from
 
 The project began on Raspberry Pi 4 and expanded to Apple Silicon virtual machines. An Intel/AMD PC edition is under development. The long-term direction is a practical base for AI-assisted software development, automation, and robotics; **ROS, robot control stacks, and real-time guarantees are not included today**.
 
-> **Development snapshot:** the ARM64 images have been generated and tested in an existing Parallels VM. This repository provides a single-command, checkpointed image pipeline. A clean source-to-image validation is in progress; do not treat it as an end-to-end verified release yet. The AMD64 edition is not a released image.
+> **Development snapshot:** the ARM64 images have been generated and tested in an existing Parallels VM. This repository provides a single-command, checkpointed image pipeline. A clean source-to-image validation is in progress; do not treat it as an end-to-end verified release yet. The AMD64 desktop edition is still in development. A verified AMD64 Docker terminal preview is documented below.
 
 ## What is inside
 
@@ -50,9 +50,9 @@ The store offers Codex, Claude Code, Grok Build, VS Code, and optional desktop c
 | --- | --- | --- |
 | Raspberry Pi 4, USB boot | ARM64 / AArch64 | 0.11.1 image generated; physical boot of this revision still needs verification |
 | Parallels on Apple Silicon | ARM64 / AArch64 | 0.11.1 image generated; extended monitors and correct clicks confirmed in the working VM |
-| Intel and AMD 64-bit PCs | x86-64 / AMD64 | Toolchain build in progress; **no bootable release yet** |
+| Intel and AMD 64-bit PCs | x86-64 / AMD64 | Desktop edition in development; **no bootable PC release yet** |
 | UTM on Apple Silicon | ARM64 / AArch64 | Historical development target; current revision not validated |
-| Docker terminal edition | ARM64 and AMD64 | Experimental source-build targets; see [container guide](docs/containers.md) for validation scope |
+| Docker terminal edition | ARM64 and AMD64 | [Verified AMD64 development preview](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1); ARM64 source target remains experimental |
 
 **AMD64 means x86-64 for both Intel and AMD processors. It does not mean ARM64.** The Raspberry Pi image and the Apple Silicon VM image have different boot requirements and are not interchangeable.
 
@@ -65,7 +65,7 @@ The latest locally generated ARM64 revision is **0.11.1**:
 | `bravion-os-0.11.1-raspberry-pi4-arm64.img.xz` | 1.06 GB | Flash a USB drive with Raspberry Pi Imager → Use custom |
 | `Bravion-OS-0.11.1-Parallels-arm64.pvm.zip` | 1.63 GB | Extract the `.pvm` and open it in Parallels on an Apple Silicon Mac |
 
-These are measured build results, **not files stored in this Git repository**. There are no hosted binary release assets yet. When available, downloads will be published on the [Releases page](https://github.com/hckmseduardo/bravion-os/releases), with SHA-256 checksums and validation notes.
+These ARM64 desktop results are **not files stored in this Git repository** and have not been published as release assets. The separate [AMD64 Docker terminal preview](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1) includes its portable image, SHA-256 checksums, sources and validation reports.
 
 Compressed download size reflects the packaged contents. The Parallels guest has a larger expanding virtual disk for installation and use; that capacity is not the download size.
 
@@ -127,15 +127,18 @@ See the [build guide](docs/building.md) for prerequisites, checkpoints, logs, an
 
 ### Run the terminal edition in Docker
 
-Build Bravion's LFS userspace with the developer tools, then run the resulting image:
+Download the [verified AMD64 development preview](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1) and its checksum, then load and run it:
 
 ```sh
-./bravion build --target docker-amd64 --storage /absolute/path/bravion-docker
-# After CONTAINER_COMPLETE, use the versioned tag printed by the build:
-docker run --rm -it --init bravion-os:0.11.1-amd64
+sha256sum -c bravion-os-0.12.0-dev-docker-amd64.tar.gz.sha256
+docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
+docker run --rm -it --init \
+  --mount type=volume,src=bravion-home,dst=/home/bravion \
+  --mount type=volume,src=bravion-projects,dst=/workspace \
+  bravion-os:0.12.0-dev-amd64
 ```
 
-Use `docker-arm64` for ARM64. This edition provides a terminal environment using Docker's host kernel. COSMIC, the graphical Store and hardware services belong to the VM/hardware editions. The runtime runs as an unprivileged developer; the source builder still requires privileged Docker and 80 GiB free. See [Docker builds, persistent workspaces and portable archives](docs/containers.md). No prebuilt registry image is published yet.
+The native AMD64 LFS build and actual container checks passed, including interactive login, developer tools, HTTPS/Git, user npm/Cargo installs, persistent volumes and archive loading. The runtime runs as an unprivileged developer using Docker's host kernel. COSMIC and the graphical Store belong to the VM/hardware editions. Source builds use `docker-amd64` or the unverified `docker-arm64` target; only the source builder requires privileged Docker and 80 GiB free. See [Docker builds, persistent workspaces and portable archives](docs/containers.md). The preview is a portable archive; no registry image is published.
 
 ## Repository map
 
