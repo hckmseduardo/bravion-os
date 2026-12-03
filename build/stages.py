@@ -43,6 +43,10 @@ def sources(target):
  if target.startswith('docker-'):return
  assert checksum('/build/pi/linux-ab437207.tar.gz')=='a9b89c16608aa9c7fedd49e68715e1225a8a333f6e36cd9c4fecb48726b41f72'
  assert checksum('/build/pi/wifi-firmware.tar.gz')=='a8fcbcd42240d3b127aa946514c3678332dbca94e350f1711cbf98a39ed07b36'
+def target_sources(target):
+ architecture='amd64' if target in {'amd64','docker-amd64'} else 'arm64'
+ for package in json.loads((REPO/'build/target-sources.json').read_text()).get(architecture,[]):
+  fetch(package['url'],BASE/'sources'/package['url'].rsplit('/',1)[-1],package['sha256'])
 def lfs(target):
  target='amd64' if target=='docker-amd64' else 'pi4-arm64' if target=='docker-arm64' else target
  scripts=REPO/('experimental/amd64/scripts' if target=='amd64' else 'build/scripts')

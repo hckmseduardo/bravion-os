@@ -36,8 +36,16 @@ class ContainerTests(unittest.TestCase):
 
     def test_container_plan_does_not_build_a_kernel_or_desktop(self):
         for target in ['docker-amd64', 'docker-arm64']:
+            sources = ['sources', 'target-sources'] if target == 'docker-amd64' else ['sources']
             self.assertEqual([name for name, _ in pipeline.plan(target)],
-                             ['sources', 'lfs', 'container-tools', 'container-configuration', 'container-package'])
+                             sources + ['lfs', 'container-tools', 'container-configuration', 'container-package'])
+
+    def test_amd64_supplemental_sources_precede_lfs(self):
+        for target in ['amd64', 'docker-amd64']:
+            self.assertEqual([name for name, _ in pipeline.plan(target)][:3],
+                             ['sources', 'target-sources', 'lfs'])
+        for target in ['pi4-arm64', 'parallels-arm64', 'docker-arm64']:
+            self.assertNotIn('target-sources', [name for name, _ in pipeline.plan(target)])
 
     def test_docker_amd64_uses_the_pc_toolchain_recipes(self):
         self.assertEqual(fingerprints.lfs_inputs(REPO, 'docker-amd64')['packages'],

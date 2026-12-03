@@ -58,6 +58,7 @@ def tools(root):
     stages.extract(archive, root / 'sources/just-container')
     shutil.copy2(root / 'sources/just-container/just', root / 'usr/bin/just')
     (root / 'usr/bin/just').chmod(0o755)
+    shutil.copy2(root / 'sources/just-container/LICENSE', license_dir / 'just-LICENSE')
     stages.guest(root, 'ldconfig')
 
 

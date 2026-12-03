@@ -7,6 +7,7 @@ from pathlib import Path
 import ast,hashlib,stat,json,re
 FILES={
  'sources':['build/fetch-sources.sh','research'],
+ 'target-sources':['build/target-sources.json'],
  'lfs':['build/bootstrap.sh'],
  'blfs':['build/blfs.sh','build/configure-image.sh','build/cleanup-target.py','build/pi_setup.py'],
  'kernel':['scripts/kernel.sh','kernel','patches/kernel','build/firmware.sh'],

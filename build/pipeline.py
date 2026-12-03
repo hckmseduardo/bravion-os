@@ -8,6 +8,7 @@ CONTAINER_STEPS=('sources','lfs','container-tools','container-configuration','co
 def plan(target):
  if target not in TARGETS:raise ValueError('Unknown image target: '+target)
  steps=CONTAINER_STEPS if target.startswith('docker-') else STEPS
+ if target in {'amd64','docker-amd64'}:steps=(steps[0],'target-sources',*steps[1:])
  return [(name,['python3','/workspace/build/stages.py',name,target]) for name in steps]
 def atomic_json(path,value):
  tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(value,indent=2)+'\n');tmp.replace(path)

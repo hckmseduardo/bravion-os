@@ -16,4 +16,4 @@ Bravion is a distribution of components with separate licenses. Full GPL-2.0 and
 
 The Bravion logo and wallpaper are original AI-assisted artwork created for this project; they contain no copied fictional-character artwork. The Bravion name and identity do not imply a relationship with other product owners.
 
-A source repository and a binary operating-system release have different redistribution obligations. Keep upstream notices and corresponding source requirements with any binary release. This repository currently hosts source tooling, not public prebuilt image assets.
+A source repository and a binary operating-system release have different redistribution obligations. Keep upstream notices and corresponding source requirements with any binary release. Published downloads must preserve the applicable notices and corresponding sources alongside their binary assets.
