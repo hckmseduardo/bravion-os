@@ -4,7 +4,11 @@ umask 022
 mkdir -p /build/lfs/sources
 cd /build/lfs/sources
 cp /workspace/research/{wget-list,md5sums} .
-sed 's@https://ftpmirror.gnu.org/@https://mirrors.kernel.org/gnu/@' wget-list | xargs -P4 -n1 wget -4 -nv -c --timeout=40 --tries=3
+# Savannah's redirector and direct server can both time out. Use its listed
+# NetCologne mirror; archive names and all pinned checksums remain unchanged.
+sed -e 's@https://ftpmirror.gnu.org/@https://mirrors.kernel.org/gnu/@' \
+    -e 's@https://download.savannah.gnu.org/releases/@https://mirror.netcologne.de/savannah/@' \
+    wget-list | xargs -P4 -n1 wget -4 -nv -c --timeout=40 --tries=3
 md5sum -c md5sums
 urls=(
 https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-3.12.0.tar.gz

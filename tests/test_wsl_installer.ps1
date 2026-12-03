@@ -41,7 +41,7 @@ function MustFail([scriptblock]$Action, [string]$Pattern) {
     Assert ($null -ne $failure -and $failure -match $Pattern) "Expected '$Pattern', got '$failure'"
 }
 try {
-    foreach ($script in @('wsl/install.ps1', 'wsl/test.ps1', 'tests/test_wsl_installer.ps1')) {
+    foreach ($script in @('wsl/install.ps1', 'wsl/test.ps1', 'tests/test_wsl_installer.ps1', 'tests/test_wsl_host.ps1')) {
         $tokens = $null
         $errors = $null
         [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $script), [ref]$tokens, [ref]$errors)
