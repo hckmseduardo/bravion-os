@@ -4,8 +4,12 @@ umask 022
 mkdir -p /build/lfs/sources
 cd /build/lfs/sources
 cp /workspace/research/{wget-list,md5sums} .
-sed 's@https://ftpmirror.gnu.org/@https://mirrors.kernel.org/gnu/@' wget-list | xargs -P4 -n1 wget -4 -nv -c --timeout=40 --tries=3
+sed -e 's@https://ftpmirror.gnu.org/@https://mirrors.kernel.org/gnu/@' \
+    -e 's@https://download.savannah.gnu.org/@https://download-mirror.savannah.gnu.org/@' \
+    wget-list | xargs -P4 -n1 wget -4 -nv -c --timeout=40 --tries=3
 md5sum -c md5sums
+# Containers need the LFS userspace, not a kernel, Wi-Fi or boot firmware.
+if [[ ${1:-} == --container ]]; then exit 0; fi
 urls=(
 https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-3.12.0.tar.gz
 https://www.kernel.org/pub/software/network/iw/iw-6.17.tar.xz

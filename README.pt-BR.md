@@ -72,7 +72,19 @@ Os resultados ficam em `<storage>/outputs`. Repetir o mesmo comando retoma etapa
 
 **A execução completa do zero ainda está em validação.** Testes locais aprovados e imagens empacotadas a partir de um sistema preparado não comprovam, sozinhos, uma compilação completa das fontes. Consulte o [registro de validação](docs/validation.md).
 
-## Imagens e tamanhos
+## Edição de terminal para Docker
+
+O Bravion também tem destinos experimentais `docker-amd64` e `docker-arm64`. Eles compilam o mesmo Linux From Scratch e incluem Bash, GCC, Python, Git, curl, Rust/Cargo e Node.js/npm. O contêiner usa o kernel do Docker e inicia como usuário `bravion`, sem privilégios; COSMIC, Store gráfica e serviços de hardware ficam nas edições para VM e hardware.
+
+```sh
+./bravion build --target docker-amd64 --storage /caminho/absoluto/bravion-docker
+# Use a tag exibida após CONTAINER_COMPLETE:
+docker run --rm -it --init bravion-os:0.11.1-amd64
+```
+
+O builder ainda exige Docker privilegiado e 80 GiB livres. Não há imagem pré-compilada publicada em registry. Consulte o [guia Docker](docs/containers.md) para volumes persistentes, arquivos portáteis e limites de validação.
+
+## Imagens ARM64 e tamanhos
 
 As imagens ARM64 0.11.1 geradas localmente tiveram aproximadamente **1,06 GB** no Pi e **1,63 GB** no Parallels, compactadas. Esses arquivos não estão no Git nem publicados como assets de release. Os tamanhos não prometem o tamanho das próximas versões.
 

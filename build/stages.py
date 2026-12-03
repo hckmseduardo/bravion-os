@@ -38,11 +38,13 @@ def copy_overlay(source,dest):
    if q.is_symlink():q.unlink()
    shutil.copy2(p,q)
 def sources(target):
- run('bash',REPO/'build/fetch-sources.sh')
+ run('bash',REPO/'build/fetch-sources.sh',*(['--container'] if target.startswith('docker-') else []))
  run('sha256sum','-c',REPO/'research/lfs-sha256.txt',cwd=BASE/'sources')
+ if target.startswith('docker-'):return
  assert checksum('/build/pi/linux-ab437207.tar.gz')=='a9b89c16608aa9c7fedd49e68715e1225a8a333f6e36cd9c4fecb48726b41f72'
  assert checksum('/build/pi/wifi-firmware.tar.gz')=='a8fcbcd42240d3b127aa946514c3678332dbca94e350f1711cbf98a39ed07b36'
 def lfs(target):
+ target='amd64' if target=='docker-amd64' else 'pi4-arm64' if target=='docker-arm64' else target
  scripts=REPO/('experimental/amd64/scripts' if target=='amd64' else 'build/scripts')
  # Normalize the experimental directory convention into the common builder API.
  dest=Path('/build/scripts');dest.mkdir(exist_ok=True)
@@ -235,9 +237,12 @@ def branding(target):
 def package(target):run('bash',REPO/'desktop/package-desktop.sh',env=dict(os.environ,BRAVION_TARGET=target,BRAVION_ROOT=str(ROOT)))
 def compress(target):run('python3',REPO/'scripts/artifacts.py','compress',target)
 def verify_artifacts(target):run('python3',REPO/'scripts/artifacts.py','verify',target)
+def container_tools(target):run('python3',REPO/'containers/build.py','tools',target)
+def container_configuration(target):run('python3',REPO/'containers/build.py','configure',target)
+def container_package(target):run('python3',REPO/'containers/build.py','package',target)
 def main():
- p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('target',choices=['pi4-arm64','parallels-arm64','amd64']);a=p.parse_args()
- expected='x86_64' if a.target=='amd64' else 'aarch64'
+ p=argparse.ArgumentParser();p.add_argument('stage');p.add_argument('target',choices=['pi4-arm64','parallels-arm64','amd64','docker-arm64','docker-amd64']);a=p.parse_args()
+ expected='x86_64' if a.target in {'amd64','docker-amd64'} else 'aarch64'
  if os.geteuid()!=0 or os.uname().machine!=expected or not Path('/storage').is_dir():raise SystemExit('Use ./bravion build in the isolated target builder.')
  functions={name.replace('_','-'):value for name,value in globals().items() if callable(value)}
  if a.stage not in functions:raise SystemExit('Unknown stage: '+a.stage)

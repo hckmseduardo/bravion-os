@@ -2,6 +2,15 @@
 
 The automatic pipeline is under clean-build validation. This document separates verified components from an uncompleted full build.
 
+## Docker terminal edition checks on 2026-12-03
+
+- Source checks pass: 54 Python regression tests, two Brave launcher tests, the growth checks and eight standalone Rust tests. Ten container regressions cover target plans, architecture-specific LFS inputs, CLI commands, locked accounts, DNS configuration, archive contents/checksums, runtime architecture and failure reporting.
+- A native AMD64 Docker test passed using a minimal ELF **test fixture**: runtime image packaging, UID/GID 1000, writable home/workspace, Docker DNS injection, persistent project volume, signal forwarding, rejection of missing developer tools and a checksummed Docker save/load round trip. The fixture is not a Bravion distribution build.
+- GitHub workflow syntax and Compose configuration checks pass. A manual native-worker container workflow is included; no registry upload is performed by it.
+- The first native source-build attempt exposed timeouts on the GNU Savannah download host. The official download mirror responds; source fetching now uses it with the original mandatory MD5/SHA-256 checks. A retry uses fresh storage, preserving checkpoint protections.
+
+A complete LFS container source build has not yet been verified. `ROOTFS_COMPLETE` alone is not a successful runtime build; `CONTAINER_COMPLETE` also requires the real developer-tool smoke test and portable image export. ARM64 runtime execution remains untested here. See [containers.md](containers.md) for commands and scope.
+
 ## Checks executed on 2026-11-18
 
 - Repository checks: 44 Python tests, two Brave launcher tests, source/recipe syntax and manifest checks passed.
