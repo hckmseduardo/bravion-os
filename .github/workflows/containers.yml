@@ -1,0 +1,44 @@
+name: Generate container
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Native Linux container architecture
+        required: true
+        type: choice
+        options:
+          - amd64
+          - arm64
+      storage_root:
+        description: Dedicated build storage parent on the worker
+        required: true
+        default: /var/lib/bravion-builds
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: container-${{ inputs.architecture }}
+  cancel-in-progress: false
+jobs:
+  container:
+    runs-on: [self-hosted, '${{ inputs.architecture == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    timeout-minutes: 4320
+    env:
+      BRAVION_ARCHITECTURE: ${{ inputs.architecture }}
+      BRAVION_STORAGE_ROOT: ${{ inputs.storage_root }}
+      BRAVION_RUN_ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Validate source
+        run: ./bravion check
+      - name: Build, run and save container
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./bravion build --target "docker-$BRAVION_ARCHITECTURE" \
+            --storage "$BRAVION_STORAGE_ROOT/$BRAVION_RUN_ID-docker-$BRAVION_ARCHITECTURE" --jobs 1
+      - name: Report output location
+        shell: bash
+        run: |
+          printf 'Verified Docker archive and report: %s/%s-docker-%s/outputs\n' \
+            "$BRAVION_STORAGE_ROOT" "$BRAVION_RUN_ID" "$BRAVION_ARCHITECTURE" >> "$GITHUB_STEP_SUMMARY"

@@ -70,9 +70,25 @@ O destino Parallels encontra o ISO oficial ARM64 dos Tools na instalação local
 
 Os resultados ficam em `<storage>/outputs`. Repetir o mesmo comando retoma etapas concluídas. Correções restritas a etapas ainda não iniciadas podem ser retomadas automaticamente, após comparar os dados de entrada. Mudanças que afetem etapas já iniciadas exigem outro diretório.
 
-**A execução completa do zero ainda está em validação.** Testes locais aprovados e imagens empacotadas a partir de um sistema preparado não comprovam, sozinhos, uma compilação completa das fontes. Consulte o [registro de validação](docs/validation.md).
+**A execução completa das imagens de desktop do zero ainda está em validação.** Testes locais aprovados e imagens empacotadas a partir de um sistema preparado não comprovam, sozinhos, uma compilação completa das fontes. Consulte o [registro de validação](docs/validation.md).
 
-## Imagens e tamanhos
+## Edição de terminal para Docker
+
+A [prévia AMD64 para Docker](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1) passou pela compilação nativa completa do LFS e pelos testes do contêiner real. O destino `docker-arm64` ainda é experimental e não foi validado em execução. Os destinos compilam o mesmo Linux From Scratch e incluem Bash, GCC, Python, Git, curl, Rust/Cargo e Node.js/npm. O contêiner usa o kernel do Docker e inicia como usuário `bravion`, sem privilégios; COSMIC, Store gráfica e serviços de hardware ficam nas edições para VM e hardware.
+
+```sh
+# Depois de baixar a prévia e o arquivo de checksum:
+sha256sum -c bravion-os-0.12.0-dev-docker-amd64.tar.gz.sha256
+docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
+docker run --rm -it --init \
+  --mount type=volume,src=bravion-home,dst=/home/bravion \
+  --mount type=volume,src=bravion-projects,dst=/workspace \
+  bravion-os:0.12.0-dev-amd64
+```
+
+A imagem pronta funciona sem modo privilegiado. A compilação a partir das fontes exige Docker privilegiado e 80 GiB livres. Não há imagem pré-compilada publicada em registry. Consulte o [guia Docker](docs/containers.md) para volumes persistentes, arquivos portáteis e limites de validação.
+
+## Imagens ARM64 e tamanhos
 
 As imagens ARM64 0.11.1 geradas localmente tiveram aproximadamente **1,06 GB** no Pi e **1,63 GB** no Parallels, compactadas. Esses arquivos não estão no Git nem publicados como assets de release. Os tamanhos não prometem o tamanho das próximas versões.
 
