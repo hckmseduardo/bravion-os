@@ -35,6 +35,9 @@ def tools(root):
                          '--disable-ldap --disable-ldaps && make && make install')
         else:
             stages.guest(root, 'bash', '-c', f'cd {directory} && make prefix=/usr NO_TCLTK=YesPlease all && make prefix=/usr NO_TCLTK=YesPlease install')
+        license_dir = root / 'usr/share/licenses/bravion'
+        license_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / directory.lstrip('/') / 'COPYING', license_dir / (package['name'] + '-COPYING'))
         stages.guest(root, 'ldconfig')
     metadata = json.loads((REPO / 'build/runtimes.json').read_text())[os.uname().machine]
     for package in metadata['rust']:
@@ -84,7 +87,7 @@ def configure(root, version, target, identity, ca_bundle=Path('/etc/ssl/certs/ca
     (root / 'etc/machine-id').write_text('')
     (root / 'etc/fstab').write_text('')
     (root / 'etc/nsswitch.conf').write_text('passwd: files\ngroup: files\nshadow: files\nhosts: files dns\nnetworks: files\n')
-    (root / 'etc/profile').write_text('export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"\nexport LANG=C.UTF-8\numask 022\n')
+    (root / 'etc/profile').write_text('export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"\nexport NPM_CONFIG_PREFIX="$HOME/.local"\nexport LANG=C.UTF-8\numask 022\n')
     (root / 'home/bravion/.bashrc').write_text("PS1='[bravion \\w]\\$ '\n")
     (root / 'home/bravion/.bash_profile').write_text('[ ! -f ~/.bashrc ] || . ~/.bashrc\n')
     for path in [root / 'home/bravion', *(root / 'home/bravion').iterdir(), root / 'workspace']:

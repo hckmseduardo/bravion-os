@@ -8,6 +8,7 @@ source /etc/os-release
 for tool in bash gcc g++ make python3 git curl rustc cargo node npm just; do
   "$tool" --version >/dev/null
 done
+[[ $(npm config get prefix) == "$HOME/.local" ]]
 python3 -c 'import ssl; assert ssl.create_default_context().get_ca_certs()'
 printf 'int main(void) { return 0; }\n' >/tmp/bravion-smoke.c
 gcc /tmp/bravion-smoke.c -o /tmp/bravion-smoke

@@ -77,6 +77,7 @@ def main():
             assert not config['Config'].get('ExposedPorts')
             result = run('docker', 'run', '--rm', '--init', '--network', 'none', tag, '/bin/bash', '-lc',
                          '[[ $(id -u) == 1000 && $(id -g) == 1000 && $HOME == /home/bravion && $PWD == /workspace ]] && '
+                         '[[ $PATH == *$HOME/.cargo/bin* && $NPM_CONFIG_PREFIX == "$HOME/.local" ]] && '
                          '[[ -w $HOME && -w /workspace && -s /etc/resolv.conf ]] && '
                          '[[ -z $(cat /etc/machine-id) ]] && '
                          '[[ ! -e /build-done && ! -e /sources ]] && echo FIXTURE_RUNTIME_OK')

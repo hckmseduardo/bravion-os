@@ -51,7 +51,7 @@ docker compose -f containers/compose.yaml run --rm shell
 
 You can replace the project volume with `--mount "type=bind,src=$PWD,dst=/workspace"`. On Linux the directory must be writable by UID/GID 1000; alternatively select `--user "$(id -u):$(id -g)"` and supply a writable `HOME`. An arbitrary UID does not automatically gain a passwd entry or access to the image's home directory. Docker Desktop translates bind-mount permissions differently. Named volumes use the image's prepared ownership and are the default example.
 
-Clients such as Codex and Claude Code can be installed separately with their publisher's instructions. Their accounts, subscriptions and API credentials are not bundled. Do not bake private credentials into an image; keep authenticated client data in your private home volume.
+Clients such as Codex and Claude Code can be installed separately with their publisher's instructions. npm global installs default to `~/.local`; `~/.local/bin` and `~/.cargo/bin` are already on `PATH`, so user-installed CLI tools work without sudo. Their accounts, subscriptions and API credentials are not bundled. Do not bake private credentials into an image; keep authenticated client data in your private home volume.
 
 ## Transfer a generated image
 
