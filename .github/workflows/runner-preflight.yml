@@ -1,0 +1,133 @@
+name: Build worker preflight
+
+on:
+  push:
+    branches: [release, main]
+    paths: [.github/workflows/runner-preflight.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    # No pull requests: these workers allow privileged containers.
+    if: github.ref == 'refs/heads/release' || github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: amd64
+            label: bravion-amd64
+            architecture: x86_64
+            platform: linux/amd64
+          - target: pi4-arm64
+            label: bravion-arm64
+            architecture: aarch64
+            platform: linux/arm64
+    runs-on: [self-hosted, Linux, '${{ matrix.label }}']
+    timeout-minutes: 20
+    concurrency:
+      group: image-${{ matrix.target }}
+      cancel-in-progress: false
+    env:
+      EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
+      IMAGE_PLATFORM: ${{ matrix.platform }}
+      IMAGE_TARGET: ${{ matrix.target }}
+      IMAGE_STORAGE_ROOT: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check native host, tools, and build storage
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, platform, shutil, sys, tempfile
+          from pathlib import Path
+
+          errors, warnings = [], []
+          root = Path(os.environ['IMAGE_STORAGE_ROOT'])
+          report = {
+              'architecture': platform.machine(),
+              'system': platform.system(),
+              'python': platform.python_version(),
+              'cpus': os.cpu_count(),
+              'storage': str(root),
+          }
+          if report['system'] != 'Linux' or report['architecture'] != os.environ['EXPECTED_ARCHITECTURE']:
+              errors.append('Worker must run native Linux for the selected target')
+          if sys.version_info < (3, 11):
+              errors.append('Python 3.11 or later is required')
+          for tool in ['bash', 'git', 'xz', 'docker']:
+              if shutil.which(tool) is None:
+                  errors.append('Missing executable: ' + tool)
+          mem = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
+          for key in ['MemTotal', 'MemAvailable']:
+              report[key + '_gib'] = round(int(mem[key].split()[0]) / 1024**2, 2)
+          if report['MemTotal_gib'] < 8:
+              warnings.append('Prefer at least 8 GiB RAM for a full image build')
+          if (report['cpus'] or 0) < 4:
+              warnings.append('Fewer than four CPUs; compilation may take longer')
+          try:
+              report['storage_free_gib'] = round(shutil.disk_usage(root).free / 1024**3, 2)
+              if shutil.disk_usage(root).free < 80 * 1024**3:
+                  errors.append('Fresh builds require at least 80 GiB free storage')
+              with tempfile.TemporaryDirectory(prefix='bravion-worker-check-', dir=root) as probe:
+                  test = Path(probe) / 'write-test'
+                  test.write_text('bravion-worker-check\n')
+                  assert test.read_text() == 'bravion-worker-check\n'
+              report['storage_writable'] = True
+          except OSError as exc:
+              errors.append('Build storage is unavailable or not writable: ' + str(exc))
+          report.update(errors=errors, warnings=warnings)
+          rendered = json.dumps(report, indent=2)
+          print(rendered)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('### Native worker and storage\n\n```json\n' + rendered + '\n```\n')
+          for warning in warnings:
+              print('::warning::' + warning)
+          for error in errors:
+              print('::error::' + error)
+          sys.exit(bool(errors))
+          PY
+      - name: Test Docker architecture and privileged image-file mounts
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker info --format 'Docker {{.ServerVersion}}; architecture={{.Architecture}}; CPUs={{.NCPU}}; memory_bytes={{.MemTotal}}'
+          probe=$(mktemp -d "$RUNNER_TEMP/bravion-worker-check.XXXXXXXX")
+          image="bravion-worker-preflight:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$IMAGE_TARGET"
+          cleanup() {
+            docker image rm "$image" >/dev/null 2>&1 || true
+            rm -rf -- "$probe"
+          }
+          trap cleanup EXIT
+          # Same pinned base as the real builder; only install filesystem tools.
+          docker build --platform "$IMAGE_PLATFORM" --tag "$image" - <<'DOCKERFILE'
+          FROM debian@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8
+          RUN apt-get update && apt-get install -y --no-install-recommends e2fsprogs util-linux
+          DOCKERFILE
+          docker run --rm --interactive --privileged --network none \
+            --platform "$IMAGE_PLATFORM" \
+            --env EXPECTED_ARCHITECTURE \
+            --mount "type=bind,src=$probe,dst=/probe" "$image" bash -seu <<'CONTAINER'
+          test "$(uname -m)" = "$EXPECTED_ARCHITECTURE"
+          # Only a new temporary regular file is formatted, never a device.
+          truncate -s 64M /probe/test.ext4
+          mkfs.ext4 -q -F /probe/test.ext4
+          mkdir /mnt/bravion-probe
+          mount -o loop /probe/test.ext4 /mnt/bravion-probe
+          trap 'umount /mnt/bravion-probe' EXIT
+          printf 'bravion-worker-check\n' >/mnt/bravion-probe/write-test
+          test "$(cat /mnt/bravion-probe/write-test)" = bravion-worker-check
+          umount /mnt/bravion-probe
+          trap - EXIT
+          e2fsck -fn /probe/test.ext4
+          printf 'PASS: native privileged Docker and writable loop-mounted ext4 image\n'
+          CONTAINER
+          printf '\nPASS: native privileged Docker and writable loop-mounted ext4 image.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Run repository source checks on the worker
+        if: ${{ !cancelled() }}
+        run: ./bravion check

@@ -106,6 +106,14 @@ Git, XZ, access to privileged Docker, at least 80 GiB free for a fresh build and
 preferably 8–16 GiB RAM. No native workers were registered when this workflow was
 prepared; registering them is required before image jobs can execute.
 
+`Build worker preflight` checks both registered workers when its workflow changes
+on `release` or `main`, and can also be dispatched manually after promotion. It
+reports native architecture, Python, CPU, RAM, free storage and write access;
+tests Docker using the builder's pinned Debian base and a temporary 64 MiB ext4
+file mounted through a privileged container; and runs the repository source
+checks. The probe does not compile Bravion or publish an image. A passing probe
+verifies worker prerequisites, not completion of a full operating-system build.
+
 Make `/var/lib/bravion-builds` writable by the worker account, or set the repository
 Actions variable `BRAVION_STORAGE_ROOT` to another dedicated storage parent.
 Daily storage is `<parent>/nightly-<target>-<input fingerprint>`. Retain failed
