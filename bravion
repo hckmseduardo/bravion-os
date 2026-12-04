@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,json,os,shlex,shutil,subprocess,sys
 ROOT=Path(__file__).resolve().parent
-PLATFORMS={'pi4-arm64':'linux/arm64','parallels-arm64':'linux/arm64','amd64':'linux/amd64'}
+PLATFORMS={'pi4-arm64':'linux/arm64','parallels-arm64':'linux/arm64','amd64':'linux/amd64','docker-arm64':'linux/arm64','docker-amd64':'linux/amd64'}
 def main():
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
  b=sub.add_parser('build');b.add_argument('--target',choices=PLATFORMS,required=True);b.add_argument('--storage',type=Path,required=True);b.add_argument('--jobs',type=int,default=1);b.add_argument('--tools-iso',type=Path);b.add_argument('--dry-run',action='store_true')
@@ -26,6 +26,8 @@ def main():
  command=['docker','run','--rm','--privileged','--platform',PLATFORMS[a.target],'--name','bravion-'+a.target,'--mount',f'type=bind,src={storage},dst=/storage','--mount',f'type=bind,src={storage}/logs,dst=/workspace/logs','-e',f'BRAVION_JOBS={a.jobs}','-e','BRAVION_VERSION='+((ROOT/'VERSION').read_text().strip())]
  if iso:command+=['--mount',f'type=bind,src={iso.resolve()},dst=/inputs/parallels-tools.iso,readonly']
  command+=[image,'bash','/workspace/scripts/container-build.sh',a.target];commands.append(command)
+ if a.target.startswith('docker-'):
+  commands.append([sys.executable,str(ROOT/'containers/image.py'),a.target,'--storage',str(storage)])
  if a.dry_run:
   print('\n'.join(shlex.join(c) for c in commands));return 0
  if shutil.which('docker') is None:p.error('Install Docker with support for the requested architecture first')

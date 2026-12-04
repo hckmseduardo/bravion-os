@@ -28,6 +28,10 @@ Targets:
 | `pi4-arm64` | `linux/arm64` | Pi 4 USB `.img.xz` |
 | `parallels-arm64` | `linux/arm64` | Apple Silicon `.pvm.zip` |
 | `amd64` | `linux/amd64` | Intel/AMD 64-bit EFI `.img.xz` |
+| `docker-amd64` | `linux/amd64` | Terminal edition Docker image + portable `.tar.gz` |
+| `docker-arm64` | `linux/arm64` | Terminal edition Docker image + portable `.tar.gz` |
+
+Docker targets use a shorter pipeline: LFS, developer tools, container configuration and rootfs packaging, followed by a real runtime test and `docker save` on the host. They skip kernels, firmware, desktop and disk packaging. Their completion marker is `CONTAINER_COMPLETE`. See the [container guide](containers.md) for running, persistent volumes, transferring images and validation limits.
 
 The Parallels build requires the official ARM64 Tools ISO. On a Mac with Parallels installed, the CLI discovers it automatically. Otherwise pass `--tools-iso /absolute/path/prl-tools-lin-arm.iso`. Obtain it through your own licensed installation. The source repository does not contain it.
 

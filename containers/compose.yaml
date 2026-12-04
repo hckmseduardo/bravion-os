@@ -1,0 +1,12 @@
+services:
+  shell:
+    image: ${BRAVION_IMAGE:?Set BRAVION_IMAGE to the tag printed by ./bravion build}
+    init: true
+    stdin_open: true
+    tty: true
+    volumes:
+      - home:/home/bravion
+      - workspace:/workspace
+volumes:
+  home:
+  workspace:

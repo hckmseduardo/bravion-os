@@ -3,6 +3,16 @@ R=pathlib.Path(__file__).parents[1]
 spec=importlib.util.spec_from_file_location('fingerprints',R/'build/fingerprints.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class FingerprintTests(unittest.TestCase):
+ def test_target_source_pin_change_preserves_compiled_lfs_inputs(self):
+  import json
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'repo';shutil.copytree(R,p,ignore=shutil.ignore_patterns('.git','target','__pycache__','logs'))
+   old=m.stage_fingerprints(p,'docker-amd64')
+   f=p/'build/target-sources.json';data=json.loads(f.read_text())
+   data['amd64'][0]['sha256']='0'*64;f.write_text(json.dumps(data))
+   new=m.stage_fingerprints(p,'docker-amd64')
+   self.assertEqual(old['sources'],new['sources']);self.assertEqual(old['lfs'],new['lfs'])
+   self.assertNotEqual(old['target-sources'],new['target-sources'])
  def test_future_runtime_correction_does_not_change_compiler_inputs(self):
   with tempfile.TemporaryDirectory() as d:
    p=pathlib.Path(d)/'repo';shutil.copytree(R,p,ignore=shutil.ignore_patterns('.git','target','__pycache__','logs'))
