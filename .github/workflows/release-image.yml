@@ -1,0 +1,98 @@
+name: Build and release one image
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      fingerprint:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # These privileged workers only execute trusted main-branch sources.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, '${{ inputs.target == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    # Finish before the job token expires. Retrying resumes this input's storage.
+    timeout-minutes: 1380
+    concurrency:
+      group: image-${{ inputs.target }}
+      cancel-in-progress: false
+    env:
+      IMAGE_TARGET: ${{ inputs.target }}
+      IMAGE_FINGERPRINT: ${{ inputs.fingerprint }}
+      IMAGE_SOURCE_SHA: ${{ inputs.source_sha }}
+      IMAGE_STORAGE_ROOT: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Check source and worker prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v docker
+          docker info > /dev/null
+          expected=aarch64
+          if [[ "$IMAGE_TARGET" == amd64 ]]; then expected=x86_64; fi
+          [[ "$(uname -m)" == "$expected" ]]
+          printf 'IMAGE_TRANSFER=%s/bravion-release-%s-%s-%s\n' \
+            "$RUNNER_TEMP" "$IMAGE_TARGET" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          ./bravion check
+      - name: Recompile, package, and verify image
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./bravion build --target "$IMAGE_TARGET" \
+            --storage "$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$IMAGE_FINGERPRINT" --jobs 1
+      - name: Prepare verified public assets
+        run: |
+          python3 .github/scripts/image_release.py prepare \
+            --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT" --source-sha "$IMAGE_SOURCE_SHA" \
+            --outputs "$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$IMAGE_FINGERPRINT/outputs" \
+            --destination "$IMAGE_TRANSFER"
+      - name: Transfer release assets to the publisher
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-${{ inputs.target }}
+          path: ${{ env.IMAGE_TRANSFER }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: image-${{ inputs.target }}
+          path: ${{ runner.temp }}/release-assets
+      - name: Publish complete development prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_TARGET: ${{ inputs.target }}
+          IMAGE_FINGERPRINT: ${{ inputs.fingerprint }}
+          IMAGE_SOURCE_SHA: ${{ inputs.source_sha }}
+          IMAGE_ASSETS: ${{ runner.temp }}/release-assets
+        run: |
+          python3 .github/scripts/image_release.py publish \
+            --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT" \
+            --source-sha "$IMAGE_SOURCE_SHA" --destination "$IMAGE_ASSETS"
