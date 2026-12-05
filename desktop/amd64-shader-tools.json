@@ -1,0 +1,44 @@
+[
+  {
+    "name": "spirv-headers",
+    "url": "https://github.com/KhronosGroup/SPIRV-Headers/archive/01e0577914a75a2569c846778c2f93aa8e6feddd.tar.gz",
+    "archive": "SPIRV-Headers-01e0577914a75a2569c846778c2f93aa8e6feddd.tar.gz",
+    "sha256": "494bd30dc13ba798af70edd989f8df82c90757c8ce9433598480f5e00e04c454",
+    "folder": "SPIRV-Headers-01e0577914a75a2569c846778c2f93aa8e6feddd",
+    "license": "LICENSE",
+    "options": ["-DSPIRV_HEADERS_ENABLE_TESTS=OFF"]
+  },
+  {
+    "name": "spirv-tools",
+    "url": "https://github.com/KhronosGroup/SPIRV-Tools/archive/refs/tags/v2025.4.tar.gz",
+    "archive": "SPIRV-Tools-2025.4.tar.gz",
+    "sha256": "d256aa82de849bdce4b05060081dadcc9145c2173a056e8531f649f8975e582e",
+    "folder": "SPIRV-Tools-2025.4",
+    "license": "LICENSE",
+    "options": ["-DSPIRV_SKIP_TESTS=ON", "-DSPIRV-Headers_SOURCE_DIR=/sources/SPIRV-Headers-01e0577914a75a2569c846778c2f93aa8e6feddd"]
+  },
+  {
+    "name": "spirv-llvm-translator",
+    "url": "https://github.com/KhronosGroup/SPIRV-LLVM-Translator/archive/refs/tags/v21.1.0.tar.gz",
+    "archive": "SPIRV-LLVM-Translator-21.1.0.tar.gz",
+    "sha256": "4f7019a06c731daebbc18080db338964002493ead4cfb440fef95d120c50a170",
+    "folder": "SPIRV-LLVM-Translator-21.1.0",
+    "license": "LICENSE.TXT",
+    "options": ["-DBUILD_SHARED_LIBS=ON", "-DLLVM_LINK_LLVM_DYLIB=ON", "-DLLVM_SPIRV_INCLUDE_TESTS=OFF", "-DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=/sources/SPIRV-Headers-01e0577914a75a2569c846778c2f93aa8e6feddd"]
+  },
+  {
+    "name": "libclc",
+    "folder": "llvm-project-21.1.8.src/libclc",
+    "license": "LICENSE.TXT",
+    "options": ["-DLIBCLC_STANDALONE_BUILD=ON", "-DLIBCLC_TARGETS_TO_BUILD=spirv-mesa3d-;spirv64-mesa3d-"]
+  },
+  {
+    "name": "glslang",
+    "url": "https://github.com/KhronosGroup/glslang/archive/refs/tags/16.1.0.tar.gz",
+    "archive": "glslang-16.1.0.tar.gz",
+    "sha256": "32c605822ed63a0cdc2d24f318c3d912fa14e58573aff1d8eac0cf69f1a6b6d2",
+    "folder": "glslang-16.1.0",
+    "license": "LICENSE.txt",
+    "options": ["-DBUILD_EXTERNAL=OFF", "-DGLSLANG_TESTS=OFF", "-DENABLE_OPT=OFF", "-DENABLE_PCH=OFF", "-DENABLE_GLSLANG_BINARIES=ON"]
+  }
+]

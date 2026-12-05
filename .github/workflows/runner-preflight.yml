@@ -5,6 +5,11 @@ on:
     branches: [release, main]
     paths: [.github/workflows/runner-preflight.yml]
   workflow_dispatch:
+    inputs:
+      inspect_build:
+        description: Optional nightly input fingerprint to inspect read-only
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -131,3 +136,64 @@ jobs:
       - name: Run repository source checks on the worker
         if: ${{ !cancelled() }}
         run: ./bravion check
+      - name: Inspect retained build logs without changing checkpoints
+        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != ''
+        env:
+          INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
+          docker run --rm --interactive --privileged --network none \
+            --mount "type=bind,src=$storage,dst=/storage,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/fix,readonly" \
+            "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
+          exec 9</storage/build.lock
+          flock -sn 9
+          mkdir -p /inspection
+          mount -o loop,ro,noload /storage/build.ext4 /inspection
+          trap 'umount -R /repair/root 2>/dev/null || true; umount /repair 2>/dev/null || true; umount /inspection' EXIT
+          for log in /inspection/pipeline-state/status.json \
+            /inspection/desktop-lfs/desktop-logs/mesa.log \
+            /inspection/desktop-lfs/sources/mesa-*/build/meson-logs/meson-log.txt; do
+            if [[ -f "$log" ]]; then
+              printf '\nBUILD LOG: %s\n' "$log"
+              tail -n 300 "$log"
+            fi
+          done
+          printf '\nCLANG FILES\n'
+          find /inspection/desktop-lfs/opt/buildtools \( -name 'libclang*.so*' -o -name 'libLLVM*.so*' \)
+          printf '\nCLANG LINK REQUIREMENTS\n'
+          for lib in /inspection/desktop-lfs/opt/buildtools/usr/lib/llvm-14/lib/libclang.so \
+            /inspection/desktop-lfs/sources/cosmic-target/release/build/pam-sys/*/out/build_script_build; do
+            if [[ -f "$lib" ]]; then readelf -d "$lib"; fi
+          done
+          # Copy-on-write test: the retained build and checkpoints stay read-only.
+          mkdir /repair
+          mount -t tmpfs -o size=256m tmpfs /repair
+          mkdir /repair/{upper,work,root}
+          mount -t overlay overlay -o lowerdir=/inspection/desktop-lfs,upperdir=/repair/upper,workdir=/repair/work /repair/root
+          case $(uname -m) in
+            x86_64) multiarch=x86_64-linux-gnu ;;
+            aarch64) multiarch=aarch64-linux-gnu ;;
+          esac
+          libs="/opt/buildtools/usr/lib/$multiarch:/opt/buildtools/lib/$multiarch:/opt/buildtools/usr/lib/llvm-14/lib"
+          printf '#include <clang-c/Index.h>\nint main(void){CXString v=clang_getClangVersion();clang_disposeString(v);return 0;}\n' >/repair/root/tmp/clang-probe.c
+          chroot /repair/root /usr/bin/env "LD_LIBRARY_PATH=$libs" /usr/bin/cc /tmp/clang-probe.c \
+            -I/opt/buildtools/usr/lib/llvm-14/include -L/opt/buildtools/usr/lib/llvm-14/lib -lclang -o /tmp/clang-probe
+          if chroot /repair/root /usr/bin/env "LD_LIBRARY_PATH=$libs" /tmp/clang-probe; then
+            echo 'Original Clang SONAME already resolves'
+          else
+            echo 'Reproduced original Clang SONAME failure'
+          fi
+          python3 - <<'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location('stages', '/fix/build/stages.py')
+          stages = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(stages)
+          stages.library_soname_alias('/repair/root/opt/buildtools/usr/lib/llvm-14/lib/libclang.so')
+          PY
+          chroot /repair/root /usr/bin/env "LD_LIBRARY_PATH=$libs" /tmp/clang-probe
+          echo 'PASS: corrected Clang SONAME links and loads in the real target root'
+          CONTAINER

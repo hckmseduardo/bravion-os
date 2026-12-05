@@ -58,6 +58,24 @@ No intermediate hand-built root filesystem, personal VM, or manually installed d
 
 The CLI streams stage changes. Detailed package logs live inside `build.ext4`; the target state is mirrored to `<storage>/status/status.json`. Final images, checksums, validation JSON, and boot logs are placed in `<storage>/outputs`.
 
+AMD64 Mesa builds its shader prerequisites before configuring the enabled Intel,
+AMD and software Vulkan drivers: LLVM/Clang 21.1.8, matching SPIR-V LLVM
+Translator 21.1.0, libclc SPIR-V targets, SPIRV-Tools and glslangValidator.
+Additional archives and SHA-256 pins are in `desktop/amd64-shader-tools.json`;
+the SPIRV-Headers revision matches SPIRV-Tools' upstream `DEPS`. Dependencies
+build with the selected job limit, without fetching unpinned CMake subprojects.
+COSMIC uses an isolated Clang 14 in `/opt/buildtools`; its ELF SONAME alias is
+installed and a linked executable is tested before compiling COSMIC. Build
+tools under `/opt/buildtools` are excluded from the packaged image.
+
+On a desktop package failure, the package log's tail is included in the Actions
+log. To inspect older retained nightly builds, manually dispatch **Build worker
+preflight** from `release` or `main` with `inspect_build` set to the 64-character
+input fingerprint. It reads the build filesystem with `ro,noload` under a shared
+storage lock. Its Clang link/load regression runs in a disposable overlay;
+retained files and checkpoint records are never modified. A change to a failed
+stage still requires a new full-build storage directory.
+
 Repeat the same build command after a failure. Successful stages have checkpoints. An architecture change or a source change affecting a stage already started requires a new storage directory. Corrections limited to future, unstarted stages can resume automatically: stage input fingerprints verify that all previous inputs are identical, and the transition is recorded. Within an incomplete LFS stage, a pending package can also be added or corrected only when the completed ordered prefix, every started recipe, and the builder/executor inputs remain unchanged. Completed LFS stages cannot be reopened this way. Download mirror URLs are transport metadata: a mirror-only change can resume when the mandatory archive SHA-256 and every material package input stay identical. Do not edit state files to bypass these checks.
 
 Compilation is a long-running task; an ARM Mac emulating AMD64 can take substantially longer. There is no promise that a full desktop build fits a free hosted CI runner's disk, RAM, or job duration.

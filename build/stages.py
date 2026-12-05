@@ -118,6 +118,18 @@ def python_build_dependencies():
   p=fetch(rec['url'],ROOT/'sources'/name,rec['sha256'])
   guest(ROOT,'python3','-m','pip','install','--no-index','--no-build-isolation','--no-deps','--no-cache-dir','/sources/'+p.name)
  guest(ROOT,'python3','-c','import mako,jinja2,yaml,elftools,mesonpy,pyproject_metadata,setuptools_scm,docutils')
+def library_soname_alias(library):
+ # Loading libclang.so by absolute path works without its SONAME alias, but
+ # executables linked by clang-sys need the ELF DT_SONAME at runtime.
+ library=Path(library)
+ dynamic=subprocess.check_output(['readelf','-d',str(library)],text=True)
+ match=re.search(r'\(SONAME\).*\[([^\]]+)\]',dynamic)
+ if not match or not re.fullmatch(r'[A-Za-z0-9_.+-]+',match[1]):raise ValueError('Missing or unsafe library SONAME: '+str(library))
+ alias=library.with_name(match[1])
+ if alias==library:return
+ if alias.exists() or alias.is_symlink():
+  if not alias.samefile(library):raise ValueError('Conflicting library SONAME alias: '+str(alias))
+ else:alias.symlink_to(library.name)
 def runtimes(target):
  python_build_dependencies()
  meta=json.loads((REPO/'build/runtimes.json').read_text())[os.uname().machine]
@@ -141,6 +153,7 @@ def runtimes(target):
   if p.is_file() and ('include' in p.parts or p.name.startswith(('libclang','libLLVM'))):
    q=ROOT/'opt/buildtools'/p.relative_to('/');q.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(p,q)
  library=Path('/usr/lib/llvm-14/lib/libclang.so')
+ library_soname_alias(ROOT/'opt/buildtools'/library.relative_to('/'))
  deps=subprocess.check_output(['ldd',str(library)],text=True)
  for path in re.findall(r'=> (/[^ ]+)',deps):
   p=Path(path)
@@ -155,9 +168,35 @@ def llvm():
  extract(p,ROOT/'sources')
  source=ROOT/'sources/llvm-project-21.1.8.src'
  source.mkdir(exist_ok=True)
- guest(ROOT,'cmake','-S','/sources/llvm-project-21.1.8.src/llvm','-B','/sources/llvm-project-21.1.8.src/build','-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_INSTALL_PREFIX=/usr','-DLLVM_TARGETS_TO_BUILD=X86;AMDGPU','-DLLVM_BUILD_LLVM_DYLIB=ON','-DLLVM_LINK_LLVM_DYLIB=ON','-DLLVM_ENABLE_RTTI=ON','-DLLVM_INCLUDE_TESTS=OFF','-DLLVM_INCLUDE_BENCHMARKS=OFF','-DLLVM_INCLUDE_EXAMPLES=OFF','-DLLVM_PARALLEL_LINK_JOBS=1','-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-keep-memory')
+ guest(ROOT,'cmake','-S','/sources/llvm-project-21.1.8.src/llvm','-B','/sources/llvm-project-21.1.8.src/build','-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_INSTALL_PREFIX=/usr','-DLLVM_TARGETS_TO_BUILD=X86;AMDGPU','-DLLVM_ENABLE_PROJECTS=clang','-DCLANG_LINK_CLANG_DYLIB=ON','-DLLVM_BUILD_LLVM_DYLIB=ON','-DLLVM_LINK_LLVM_DYLIB=ON','-DLLVM_ENABLE_RTTI=ON','-DLLVM_INCLUDE_TESTS=OFF','-DLLVM_INCLUDE_BENCHMARKS=OFF','-DLLVM_INCLUDE_EXAMPLES=OFF','-DLLVM_PARALLEL_LINK_JOBS=1','-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-keep-memory','-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-keep-memory')
  guest(ROOT,'cmake','--build','/sources/llvm-project-21.1.8.src/build','--parallel',JOBS)
  guest(ROOT,'cmake','--install','/sources/llvm-project-21.1.8.src/build');guest(ROOT,'ldconfig');marker.touch()
+def pc_shader_tools():
+ # Iris/ANV need CLC even without OpenCL/rusticl. Keep all LLVM consumers on
+ # 21.1; Debian's isolated Clang 14 is only for COSMIC's bindgen build scripts.
+ llvm()
+ for rec in json.loads((REPO/'desktop/amd64-shader-tools.json').read_text()):
+  marker=ROOT/'desktop-done'/rec['name']
+  if marker.exists():continue
+  if 'url' in rec:
+   p=fetch(rec['url'],ROOT/'sources'/rec['archive'],rec['sha256'])
+   extract(p,ROOT/'sources')
+  source='/sources/'+rec['folder'];build=source+'/'+rec.get('build','build')
+  guest(ROOT,'cmake','-S',source,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_INSTALL_PREFIX=/usr','-DCMAKE_INSTALL_LIBDIR=lib','-DCMAKE_POSITION_INDEPENDENT_CODE=ON','-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-keep-memory','-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-keep-memory',*rec['options'])
+  guest(ROOT,'cmake','--build',build,'--parallel',JOBS)
+  guest(ROOT,'cmake','--install',build);guest(ROOT,'ldconfig')
+  license_dir=ROOT/'usr/share/licenses'/rec['name'];license_dir.mkdir(parents=True,exist_ok=True)
+  shutil.copy2(ROOT/source.lstrip('/')/rec['license'],license_dir/'LICENSE')
+  marker.touch()
+ guest(ROOT,'glslangValidator','--version')
+ guest(ROOT,'pkg-config','--exists','libclc','SPIRV-Tools','LLVMSPIRVLib')
+def logged_desktop_recipe(script,log):
+ log=Path(log)
+ try:
+  with log.open('w') as output:guest(ROOT,'bash','/desktop-scripts/'+script,stdout=output,stderr=subprocess.STDOUT)
+ except subprocess.CalledProcessError:
+  print('FAILED PACKAGE LOG: '+str(log)+'\n'+log.read_text(errors='replace')[-3000:],flush=True)
+  raise
 def desktop_package_order(target,packages):
  ordered=list(packages)
  if target=='amd64':
@@ -175,7 +214,7 @@ def desktop_packages(target):
  for rec in desktop_package_order(target,manifest['packages']):
   marker=ROOT/'desktop-done'/rec['name']
   if marker.exists():continue
-  if target=='amd64' and rec['name']=='mesa':llvm()
+  if target=='amd64' and rec['name']=='mesa':pc_shader_tools()
   p=fetch(rec['url'],ROOT/'sources'/rec['archive'],rec['sha256'])
   folder=ROOT/'sources'/rec['folder']
   if rec['name']!='glib-introspection':
@@ -186,7 +225,7 @@ def desktop_packages(target):
   if target=='amd64' and rec['name']=='mesa':
    script=script.replace('-Dgallium-drivers=vc4,v3d,virgl,softpipe','-Dgallium-drivers=iris,crocus,radeonsi,virgl,llvmpipe,softpipe').replace('-Dvulkan-drivers=broadcom','-Dvulkan-drivers=intel,intel_hasvk,amd,swrast').replace('-Dllvm=disabled','-Dllvm=enabled').replace('-Ddraw-use-llvm=false','-Ddraw-use-llvm=true')
   out=ROOT/'desktop-scripts'/(rec['name']+'.sh');out.write_text(script)
-  with (ROOT/'desktop-logs'/(rec['name']+'.log')).open('w') as log:guest(ROOT,'bash','/desktop-scripts/'+out.name,stdout=log,stderr=subprocess.STDOUT)
+  logged_desktop_recipe(out.name,ROOT/'desktop-logs'/(rec['name']+'.log'))
   marker.touch()
  # Rebuild the PAM-aware login stack with its original, tested recipe.
  for filename in ['shadow-4.19.3.tar.xz','systemd-259.1.tar.gz']:

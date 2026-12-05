@@ -3,6 +3,14 @@ R=pathlib.Path(__file__).parents[1]
 spec=importlib.util.spec_from_file_location('fingerprints',R/'build/fingerprints.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class FingerprintTests(unittest.TestCase):
+ def test_pc_shader_dependency_change_preserves_base_compiler_inputs(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'repo';shutil.copytree(R,p,ignore=shutil.ignore_patterns('.git','target','__pycache__','logs'))
+   old=m.stage_fingerprints(p,'amd64')
+   f=p/'desktop/amd64-shader-tools.json';f.write_text(f.read_text().replace('32c605822ed63a0cdc2d24f318c3d912fa14e58573aff1d8eac0cf69f1a6b6d2','0'*64))
+   new=m.stage_fingerprints(p,'amd64')
+   for stage in ['sources','lfs','blfs','kernel','runtimes']:self.assertEqual(old[stage],new[stage])
+   self.assertNotEqual(old['desktop-packages'],new['desktop-packages'])
  def test_target_source_pin_change_preserves_compiled_lfs_inputs(self):
   import json
   with tempfile.TemporaryDirectory() as d:
