@@ -3,6 +3,16 @@ P=pathlib.Path(__file__).parents[1]/'build'/'pipeline.py'
 spec=importlib.util.spec_from_file_location('pipeline',P)
 m=importlib.util.module_from_spec(spec);sys.modules['pipeline']=m;spec.loader.exec_module(m)
 class PipelineTests(unittest.TestCase):
+ def test_failed_download_url_is_streamed_and_retained_without_a_success_checkpoint(self):
+  import contextlib,io
+  with tempfile.TemporaryDirectory() as d:
+   r=m.Runner(d,'amd64','same-source');output=io.StringIO()
+   message='SOURCE FAILED name=bash-5.3.tar.gz URL=https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz'
+   with contextlib.redirect_stdout(output),self.assertRaises(Exception):
+    r.run('sources',[sys.executable,'-c',f'print({message!r},flush=True); raise SystemExit(28)'])
+   self.assertIn(message,output.getvalue())
+   self.assertIn(message,(pathlib.Path(d)/'sources.log').read_text())
+   self.assertFalse(r.completed('sources'))
  def test_failed_command_is_not_a_completed_checkpoint(self):
   with tempfile.TemporaryDirectory() as d:
    r=m.Runner(pathlib.Path(d),'pi4-arm64','same-source')
