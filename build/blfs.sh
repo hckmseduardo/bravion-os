@@ -3,10 +3,9 @@ set -euo pipefail
 umask 022
 set -x
 export MAKEFLAGS=${MAKEFLAGS:--j1}
-cd /sources
-md5sum -c blfs-md5sums
-printf '%s  %s\n' 9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b openssh-10.6p2.tar.gz | sha256sum -c -
-sha256sum -c openssl-3.5.9.tar.gz.sha256
+cd "${BRAVION_BLFS_SOURCES:-/sources}"
+sha256sum -c blfs-source-sha256.txt
+if [[ ${1:-} == --check-sources ]]; then exit 0; fi
 build_package() {
     tar -xf "$1"
     cd "$2"

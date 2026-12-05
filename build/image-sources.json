@@ -1,19 +1,23 @@
 [
   {
     "url": "https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-3.12.0.tar.gz",
-    "sha256": "fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18"
+    "sha256": "fc51ca7196f1a3f5fdf6ffd3864b50f4f9c02333be28be4eeca057e103c0dd18",
+    "md5": "f9112ca215807fe65eecd583d8f180cc"
   },
   {
     "url": "https://www.kernel.org/pub/software/network/iw/iw-6.17.tar.xz",
-    "sha256": "7d182e498289ab39b257da6780d562e415377107f50358ee5b55b8cfe40b1e33"
+    "sha256": "7d182e498289ab39b257da6780d562e415377107f50358ee5b55b8cfe40b1e33",
+    "md5": "7323e43843f30068ffb6079e15e8e11a"
   },
   {
     "url": "https://w1.fi/releases/wpa_supplicant-2.11.tar.gz",
-    "sha256": "912ea06f74e30a8e36fbb68064d6cdff218d8d591db0fc5d75dee6c81ac7fc0a"
+    "sha256": "912ea06f74e30a8e36fbb68064d6cdff218d8d591db0fc5d75dee6c81ac7fc0a",
+    "md5": "72a4a00eddb7a499a58113c3361ab094"
   },
   {
     "url": "https://ftp.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.2p1.tar.gz",
-    "sha256": "ccc42c0419937959263fa1dbd16dafc18c56b984c03562d2937ce56a60f798b2"
+    "sha256": "ccc42c0419937959263fa1dbd16dafc18c56b984c03562d2937ce56a60f798b2",
+    "md5": "801b5ad6da38e0045de20dd5dd2f6a80"
   },
   {
     "url": "https://www.sudo.ws/dist/sudo-1.9.17p2.tar.gz",
