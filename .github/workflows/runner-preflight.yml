@@ -10,6 +10,10 @@ on:
         description: Optional nightly input fingerprint to inspect read-only
         type: string
         default: ''
+      inspect_sources_only:
+        description: Inspect source download log and checksums instead of the Clang regression
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -140,12 +144,14 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != ''
         env:
           INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
+          INSPECT_SOURCES_ONLY: ${{ inputs.inspect_sources_only }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
           storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
           docker run --rm --interactive --privileged --network none \
+            --env INSPECT_SOURCES_ONLY \
             --mount "type=bind,src=$storage,dst=/storage,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/fix,readonly" \
             "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
@@ -154,6 +160,10 @@ jobs:
           mkdir -p /inspection
           mount -o loop,ro,noload /storage/build.ext4 /inspection
           trap 'umount -R /repair/root 2>/dev/null || true; umount /repair 2>/dev/null || true; umount /inspection' EXIT
+          if [[ "$INSPECT_SOURCES_ONLY" == true ]]; then
+            python3 /fix/.github/scripts/inspect_build_sources.py /inspection /fix
+            exit 0
+          fi
           for log in /inspection/pipeline-state/status.json \
             /inspection/desktop-lfs/desktop-logs/mesa.log \
             /inspection/desktop-lfs/sources/mesa-*/build/meson-logs/meson-log.txt; do
