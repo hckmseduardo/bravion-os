@@ -58,6 +58,30 @@ No intermediate hand-built root filesystem, personal VM, or manually installed d
 
 The CLI streams stage changes. Detailed package logs live inside `build.ext4`; the target state is mirrored to `<storage>/status/status.json`. Final images, checksums, validation JSON, and boot logs are placed in `<storage>/outputs`.
 
+Source transfers stream their archive name, exact requested URL, attempt and
+failure reason to Actions and retain them in `pipeline-state/sources.log`.
+Downloads use a 20-second connection timeout, a 20-minute transfer limit and
+abort transfers below 1 KiB/s for 60 seconds. Three rounds use exponential
+backoff (5, then 10 seconds), trying alternate mirrors within each round.
+GNU archives try the canonical GNU server, the GNU mirror redirector and the
+kernel.org mirror. Each attempt starts a separate temporary file; only a
+matching pinned SHA-256 replaces the destination.
+
+To reuse verified sources across builds with different input fingerprints, add
+`--source-cache /absolute/path/bravion-source-cache` to the build command. The
+daily workflow uses `<storage parent>/source-cache`. Cache entries are keyed by
+SHA-256, rechecked before reuse and protected by a per-digest writer lock.
+This cache shares archives only; build filesystems and checkpoints remain
+isolated. A valid source already present in a build is reused without network
+access and can populate the cache. Corrupt or partial files are downloaded again.
+
+To diagnose an existing download failure, dispatch **Build worker preflight**
+with `inspect_build` and `inspect_sources_only=true`. To test all source
+downloads before compiling, use `test_source_downloads=true`; with
+`inspect_build` set, it imports only checksum-verified archives from that old
+volume into the shared cache. The old filesystem is mounted read-only with
+`ro,noload` under a shared storage lock. No old checkpoints are changed.
+
 AMD64 Mesa builds its shader prerequisites before configuring the enabled Intel,
 AMD and software Vulkan drivers: LLVM/Clang 21.1.8, matching SPIR-V LLVM
 Translator 21.1.0, libclc SPIR-V targets, SPIRV-Tools and glslangValidator.

@@ -15,13 +15,12 @@ def guest(root,*args,**kw):
 def checksum(path):
  with Path(path).open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 def fetch(url,dest,expected):
- dest=Path(dest);dest.parent.mkdir(parents=True,exist_ok=True)
- if not re.fullmatch('[0-9a-f]{64}',expected):raise ValueError('Missing pinned SHA256: '+url)
- if dest.exists() and checksum(dest)==expected:return dest
- part=dest.with_name(dest.name+'.part')
- run('curl','--fail','--location','--retry','4','--connect-timeout','30','--max-time','1200','--output',part,url)
- if checksum(part)!=expected:raise ValueError('SHA256 mismatch: '+url)
- part.replace(dest);return dest
+ # Share retry, mirror and checksum policy with the initial source stage.
+ import sys
+ sys.path.insert(0,str(Path(__file__).resolve().parent))
+ from download import fetch as source_fetch
+ return source_fetch(url,dest,expected)
+
 def extract(archive,dest):
  dest=Path(dest);dest.mkdir(parents=True,exist_ok=True)
  with tarfile.open(archive) as tar:

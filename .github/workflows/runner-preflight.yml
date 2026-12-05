@@ -10,6 +10,14 @@ on:
         description: Optional nightly input fingerprint to inspect read-only
         type: string
         default: ''
+      test_source_downloads:
+        description: Download and verify every image source, seeding cache from inspect_build if set
+        type: boolean
+        default: false
+      inspect_sources_only:
+        description: Inspect source download log and checksums instead of the Clang regression
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -137,15 +145,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./bravion check
       - name: Inspect retained build logs without changing checkpoints
-        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != '' && !inputs.test_source_downloads
         env:
           INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
+          INSPECT_SOURCES_ONLY: ${{ inputs.inspect_sources_only }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
           storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
           docker run --rm --interactive --privileged --network none \
+            --env INSPECT_SOURCES_ONLY \
             --mount "type=bind,src=$storage,dst=/storage,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/fix,readonly" \
             "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
@@ -154,6 +164,10 @@ jobs:
           mkdir -p /inspection
           mount -o loop,ro,noload /storage/build.ext4 /inspection
           trap 'umount -R /repair/root 2>/dev/null || true; umount /repair 2>/dev/null || true; umount /inspection' EXIT
+          if [[ "$INSPECT_SOURCES_ONLY" == true ]]; then
+            python3 /fix/.github/scripts/inspect_build_sources.py /inspection /fix
+            exit 0
+          fi
           for log in /inspection/pipeline-state/status.json \
             /inspection/desktop-lfs/desktop-logs/mesa.log \
             /inspection/desktop-lfs/sources/mesa-*/build/meson-logs/meson-log.txt; do
@@ -196,4 +210,36 @@ jobs:
           PY
           chroot /repair/root /usr/bin/env "LD_LIBRARY_PATH=$libs" /tmp/clang-probe
           echo 'PASS: corrected Clang SONAME links and loads in the real target root'
+          CONTAINER
+      - name: Verify resilient source downloads and import retained verified archives
+        if: github.event_name == 'workflow_dispatch' && inputs.test_source_downloads
+        env:
+          INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$IMAGE_STORAGE_ROOT/source-cache"
+          retained=()
+          if [[ -n "$INSPECT_FINGERPRINT" ]]; then
+            [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+            storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
+            retained=(--mount "type=bind,src=$storage,dst=/storage,readonly")
+          fi
+          docker run --rm --interactive --privileged \
+            "${retained[@]}" \
+            --mount "type=bind,src=$IMAGE_STORAGE_ROOT/source-cache,dst=/source-cache" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/fix,readonly" \
+            --env BRAVION_SOURCE_CACHE=/source-cache \
+            "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
+          seed=()
+          if [[ -f /storage/build.ext4 ]]; then
+            exec 9</storage/build.lock
+            flock -sn 9
+            mkdir /inspection
+            mount -o loop,ro,noload /storage/build.ext4 /inspection
+            trap 'umount /inspection' EXIT
+            seed=(--seed /inspection)
+          fi
+          python3 /fix/build/source_downloads.py --build-root /tmp/source-probe "${seed[@]}"
+          echo 'PASS: all native worker image sources downloaded and verified'
           CONTAINER

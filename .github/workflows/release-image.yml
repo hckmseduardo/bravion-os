@@ -53,7 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           ./bravion build --target "$IMAGE_TARGET" \
-            --storage "$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$IMAGE_FINGERPRINT" --jobs 1
+            --storage "$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$IMAGE_FINGERPRINT" \
+            --source-cache "$IMAGE_STORAGE_ROOT/source-cache" --jobs 1
       - name: Prepare verified public assets
         run: |
           python3 .github/scripts/image_release.py prepare \

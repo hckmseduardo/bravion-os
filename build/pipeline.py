@@ -69,7 +69,14 @@ class Runner:
   status=self.state/'status.json';atomic_json(status,dict(self.identity,stage=name,state='running',updated_utc=now()))
   print('BUILD',name,flush=True)
   with (self.state/(name+'.log')).open('a') as log:
-   result=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT)
+   if name in {'sources','target-sources'}:
+    # Source failures must remain attributable even when other parallel
+    # downloads finish later. Keep every source URL visible in Actions.
+    with subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace') as result:
+     for line in result.stdout:
+      log.write(line);log.flush();print(line,end='',flush=True)
+     result.wait()
+   else:result=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT)
   if result.returncode:
    atomic_json(status,dict(self.identity,stage=name,state='failed',exit_code=result.returncode,updated_utc=now()))
    print((self.state/(name+'.log')).read_text(errors='replace')[-6000:],flush=True)
