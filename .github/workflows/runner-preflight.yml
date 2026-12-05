@@ -5,6 +5,11 @@ on:
     branches: [release, main]
     paths: [.github/workflows/runner-preflight.yml]
   workflow_dispatch:
+    inputs:
+      inspect_build:
+        description: Optional nightly input fingerprint to inspect read-only
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -131,3 +136,36 @@ jobs:
       - name: Run repository source checks on the worker
         if: ${{ !cancelled() }}
         run: ./bravion check
+      - name: Inspect retained build logs without changing checkpoints
+        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != ''
+        env:
+          INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
+          docker run --rm --interactive --privileged --network none \
+            --mount "type=bind,src=$storage,dst=/storage,readonly" \
+            "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
+          exec 9</storage/build.lock
+          flock -sn 9
+          mkdir -p /inspection
+          mount -o loop,ro,noload /storage/build.ext4 /inspection
+          trap 'umount /inspection' EXIT
+          for log in /inspection/pipeline-state/status.json \
+            /inspection/desktop-lfs/desktop-logs/mesa.log \
+            /inspection/desktop-lfs/sources/mesa-*/build/meson-logs/meson-log.txt; do
+            if [[ -f "$log" ]]; then
+              printf '\nBUILD LOG: %s\n' "$log"
+              tail -n 300 "$log"
+            fi
+          done
+          printf '\nCLANG FILES\n'
+          find /inspection/desktop-lfs/opt/buildtools -name '*clang*' -o -name '*LLVM*'
+          printf '\nCLANG LINK REQUIREMENTS\n'
+          for lib in /inspection/desktop-lfs/opt/buildtools/usr/lib/llvm-14/lib/libclang.so \
+            /inspection/desktop-lfs/sources/cosmic-target/release/build/pam-sys/*/out/build_script_build; do
+            if [[ -f "$lib" ]]; then readelf -d "$lib"; fi
+          done
+          CONTAINER
