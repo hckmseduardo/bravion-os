@@ -148,6 +148,39 @@ class DownloadTests(unittest.TestCase):
             self.assertRegex(record['sha256'], r'^[0-9a-f]{64}$')
         self.assertEqual(len(source_downloads.catalog(container=True)), 92)
 
+    def test_generated_receipts_work_with_the_actual_blfs_consumer_and_reject_corruption(self):
+        sources = self.root / 'lfs/sources'
+        sources.mkdir(parents=True)
+        (self.root / 'pi').mkdir()
+        records = []
+        for name in ['libnl-3.12.0.tar.gz', 'openssl-3.5.9.tar.gz']:
+            (sources / name).write_bytes(PAYLOAD)
+            records.append(dict(name=name, sha256=DIGEST, md5=hashlib.md5(PAYLOAD).hexdigest(), group='blfs'))
+        for name in ['linux-ab437207.tar.gz', 'wifi-firmware.tar.gz']:
+            records.append(dict(name=name, sha256=DIGEST))
+        source_downloads.write_receipts(records, self.root)
+        self.assertTrue((sources / 'blfs-md5sums').is_file())
+        self.assertEqual((sources / 'openssl-3.5.9.tar.gz.sha256').read_text(), DIGEST + '  openssl-3.5.9.tar.gz\n')
+        script = source_downloads.REPO / 'build/blfs.sh'
+        environment = dict(os.environ, BRAVION_BLFS_SOURCES=str(sources))
+        good = subprocess.run(['bash', str(script), '--check-sources'], env=environment, capture_output=True, text=True)
+        self.assertEqual(good.returncode, 0, good.stderr)
+        (sources / 'libnl-3.12.0.tar.gz').write_bytes(b'corrupt')
+        bad = subprocess.run(['bash', str(script), '--check-sources'], env=environment, capture_output=True, text=True)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn('FAILED', bad.stdout)
+
+    def test_blfs_source_check_fails_before_compilation_when_receipt_is_missing(self):
+        environment = dict(os.environ, BRAVION_BLFS_SOURCES=str(self.root))
+        result = subprocess.run(['bash', str(source_downloads.REPO / 'build/blfs.sh'), '--check-sources'], env=environment, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('blfs-source-sha256.txt', result.stderr)
+
+    def test_source_preflight_runs_the_same_blfs_verifier_before_lfs_compilation(self):
+        with patch.object(source_downloads, 'fetch_all'), patch.object(source_downloads, 'write_receipts'), patch.object(source_downloads.subprocess, 'run') as run, patch.object(sys, 'argv', ['source_downloads.py', '--build-root', str(self.root)]):
+            source_downloads.main()
+        self.assertEqual(run.call_args_list[1].args[0], ['bash', str(source_downloads.REPO / 'build/blfs.sh'), '--check-sources'])
+
     def test_build_entrypoint_passes_shared_cache_into_the_container(self):
         repo = Path(__file__).resolve().parents[1]
         result = subprocess.check_output([str(repo / 'bravion'), 'build', '--target', 'amd64', '--storage', str(self.root / 'build'), '--source-cache', str(self.cache), '--dry-run'], text=True)
