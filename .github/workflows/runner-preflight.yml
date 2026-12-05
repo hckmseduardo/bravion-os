@@ -180,7 +180,7 @@ jobs:
           esac
           libs="/opt/buildtools/usr/lib/$multiarch:/opt/buildtools/lib/$multiarch:/opt/buildtools/usr/lib/llvm-14/lib"
           printf '#include <clang-c/Index.h>\nint main(void){CXString v=clang_getClangVersion();clang_disposeString(v);return 0;}\n' >/repair/root/tmp/clang-probe.c
-          chroot /repair/root /usr/bin/cc /tmp/clang-probe.c \
+          chroot /repair/root /usr/bin/env "LD_LIBRARY_PATH=$libs" /usr/bin/cc /tmp/clang-probe.c \
             -I/opt/buildtools/usr/lib/llvm-14/include -L/opt/buildtools/usr/lib/llvm-14/lib -lclang -o /tmp/clang-probe
           if chroot /repair/root /usr/bin/env "LD_LIBRARY_PATH=$libs" /tmp/clang-probe; then
             echo 'Original Clang SONAME already resolves'

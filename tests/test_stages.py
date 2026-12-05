@@ -1,4 +1,4 @@
-import importlib.util,pathlib,unittest,subprocess,tempfile,os,json,contextlib,io
+import importlib.util,pathlib,unittest,subprocess,tempfile,os,json,contextlib,io,shutil
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('stages',pathlib.Path(__file__).parents[1]/'build/stages.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -52,6 +52,7 @@ class PcGraphicsTests(unittest.TestCase):
   self.assertEqual(m.desktop_recipe('pi4-arm64',source),source)
 
 class ClangLinkTests(unittest.TestCase):
+ @unittest.skipUnless(shutil.which('cc') and shutil.which('readelf'),'ELF fixture needs native C tools; required in hosted CI, supplied by the builder on image workers')
  def test_soname_alias_fixes_linked_executables_and_is_idempotent(self):
   with tempfile.TemporaryDirectory() as d:
    root=pathlib.Path(d);library=root/'libclang.so';program=root/'probe'
