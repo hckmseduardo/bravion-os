@@ -13,7 +13,7 @@ FILES={
  'kernel':['scripts/kernel.sh','kernel','patches/kernel','build/firmware.sh'],
  'desktop':['desktop/prepare.sh'],
  'runtimes':['build/runtimes.json','build/python-build.json'],
- 'desktop-packages':['desktop/manifest.json','desktop/generated','desktop/wpa-dbus.sh'],
+ 'desktop-packages':['desktop/manifest.json','desktop/amd64-shader-tools.json','desktop/generated','desktop/wpa-dbus.sh'],
  'cosmic':['desktop/cosmic-build.sh','scripts/apply-cosmic-patches.py','patches/cosmic','desktop/hydrate-wallpapers.py'],
  'configuration':['desktop/network-audio-configure.sh','desktop/pi_desktop_setup.py','desktop/pi-wifi-country.service','desktop/cosmic-integration.sh','desktop/brave-launcher.sh','desktop/flatpak-install.sh','rootfs','scripts/parallels-tools.py','build/pi_setup.py','build/runtimes.json'],
  'branding':['ai-tools','branding','licenses','LICENSE','THIRD_PARTY.md','research/LFS-MIT-license.html','desktop/strip-debug.py','desktop/normalize_target.py'],

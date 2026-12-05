@@ -30,7 +30,15 @@ for module in wayland-client wayland-server xkbcommon libinput libudev libseat \
     libpulse glib-2.0 gio-2.0 flatpak openssl; do
     pkg-config --exists "$module" || { echo "Missing native development library: $module" >&2; exit 1; }
 done
-python3 -c 'import ctypes,os;ctypes.CDLL(os.environ["LIBCLANG_PATH"]+"/libclang.so")' 
+# Exercise the same link/load path as clang-sys, before compiling the desktop.
+probe=$(mktemp -d /tmp/bravion-libclang.XXXXXXXX)
+trap 'rm -rf -- "$probe"' EXIT
+printf '#include <clang-c/Index.h>\nint main(void){CXString v=clang_getClangVersion();clang_disposeString(v);return 0;}\n' > "$probe/probe.c"
+cc "$probe/probe.c" -I/opt/buildtools/usr/lib/llvm-14/include \
+    -L"$LIBCLANG_PATH" -lclang -o "$probe/probe"
+"$probe/probe"
+rm -rf -- "$probe"
+trap - EXIT
 [[ -x $POLKIT_AGENT_HELPER_1 ]] || { echo 'Install polkit helper at configured path' >&2; exit 1; }
 mkdir -p "$CARGO_TARGET_DIR"
 components=(cosmic-applets cosmic-app-library cosmic-bg cosmic-comp cosmic-files cosmic-edit cosmic-greeter \
