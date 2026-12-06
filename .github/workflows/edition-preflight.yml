@@ -1,0 +1,59 @@
+name: Edition host feasibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [release]
+    paths: [.github/workflows/edition-preflight.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.ref == 'refs/heads/release' || github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [amd64, pi4-arm64]
+    runs-on: [self-hosted, Linux, '${{ matrix.target == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    timeout-minutes: 10
+    steps:
+      - name: Inspect capacity without modifying build storage
+        env:
+          STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil, subprocess
+          from pathlib import Path
+          root=Path(os.environ['STORAGE'])
+          print('FREE_GIB',round(shutil.disk_usage(root).free/1024**3,2))
+          for status in sorted(root.glob('nightly-'+os.environ['TARGET']+'-*/status/status.json')):
+              print(status.parent.parent.name,status.read_text())
+          subprocess.run(['docker','ps','--format','{{.Names}} {{.Status}}'],check=True)
+          PY
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: windows-2025
+            arch: x86_64
+          - host: windows-11-arm
+            arch: aarch64
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 15
+    steps:
+      - name: Test native WSL2 support using a disposable Debian distribution
+        shell: powershell
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference='Stop'
+          & wsl.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Modern WSL is unavailable' }
+          & wsl.exe --set-default-version 2
+          if ($LASTEXITCODE -ne 0) { throw 'WSL2 unavailable' }
+          & wsl.exe --install --distribution Debian --web-download --no-launch
+          if ($LASTEXITCODE -ne 0) { throw 'WSL2 Debian probe installation failed' }
+          $probe=(& wsl.exe -d Debian -u root --exec sh -c 'uname -r; uname -m; test -d /mnt/c && getent hosts github.com' | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $probe -notmatch '(?i)microsoft.*wsl2' -or $probe -notmatch $env:EXPECTED_ARCH) { throw "Native WSL2 unavailable: $probe" }
+          Write-Host "PASS: native WSL2, Windows drive and DNS: $probe"
