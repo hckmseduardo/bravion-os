@@ -249,12 +249,15 @@ def cosmic(target):
  script=ROOT/'desktop-scripts/cosmic-build.sh';shutil.copy2(REPO/'desktop/cosmic-build.sh',script)
  guest(ROOT,'bash','/desktop-scripts/cosmic-build.sh')
  run('python3',REPO/'desktop/hydrate-wallpapers.py')
-def configuration(target):
+def configuration_services(target):
+ # Offline service setup is also exercised against a read-only build snapshot.
  run('bash',REPO/'desktop/network-audio-configure.sh')
  p=ROOT/'desktop-scripts/cosmic-integration.sh';shutil.copy2(REPO/'desktop/cosmic-integration.sh',p);guest(ROOT,'bash','/desktop-scripts/cosmic-integration.sh')
  copy_overlay(REPO/'rootfs',ROOT)
  for unit in ['bravion-detect-vm.service','pi-firstboot.service','pi-grow-root.service','pi-wifi-country.service','cosmic-greeter.service']:
   run('systemctl','--root='+str(ROOT),'enable',unit)
+def configuration(target):
+ configuration_services(target)
  if target=='parallels-arm64':run('python3',REPO/'scripts/parallels-tools.py',ROOT,'/inputs/parallels-tools.iso')
  # Install signed Flatpak app/runtime payloads before packaging the image.
  p=ROOT/'desktop-scripts/flatpak-install.sh';shutil.copy2(REPO/'desktop/flatpak-install.sh',p)

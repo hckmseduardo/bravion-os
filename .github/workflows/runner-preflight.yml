@@ -18,6 +18,10 @@ on:
         description: Inspect source download log and checksums instead of the Clang regression
         type: boolean
         default: false
+      inspect_configuration:
+        description: Test offline service setup in a temporary overlay of inspect_build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -149,13 +153,17 @@ jobs:
         env:
           INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
           INSPECT_SOURCES_ONLY: ${{ inputs.inspect_sources_only }}
+          INSPECT_CONFIGURATION: ${{ inputs.inspect_configuration }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
           storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
+          if [[ "$INSPECT_CONFIGURATION" == true ]]; then
+            docker build --platform "$IMAGE_PLATFORM" --tag "bravion-builder-$IMAGE_TARGET" -f build/Dockerfile .
+          fi
           docker run --rm --interactive --privileged --network none \
-            --env INSPECT_SOURCES_ONLY \
+            --env INSPECT_SOURCES_ONLY --env INSPECT_CONFIGURATION --env IMAGE_TARGET \
             --mount "type=bind,src=$storage,dst=/storage,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/fix,readonly" \
             "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
@@ -164,6 +172,23 @@ jobs:
           mkdir -p /inspection
           mount -o loop,ro,noload /storage/build.ext4 /inspection
           trap 'umount -R /repair/root 2>/dev/null || true; umount /repair 2>/dev/null || true; umount /inspection' EXIT
+          if [[ "$INSPECT_CONFIGURATION" == true ]]; then
+            # Native configuration, without changing the retained root or checkpoints.
+            mkdir -p /repair /build/desktop-lfs
+            mount -t tmpfs -o size=512m tmpfs /repair
+            mkdir /repair/{upper,work}
+            mount -t overlay overlay -o lowerdir=/inspection/desktop-lfs,upperdir=/repair/upper,workdir=/repair/work /build/desktop-lfs
+            trap 'umount -R /build/desktop-lfs; umount /repair; umount /inspection' EXIT
+            python3 - <<'PY'
+          import sys, os
+          sys.path.insert(0, '/workspace/build')
+          import stages
+          stages.mounts(stages.ROOT)
+          stages.configuration_services(os.environ['IMAGE_TARGET'])
+          print('PASS: complete offline service configuration on retained native root')
+          PY
+            exit 0
+          fi
           if [[ "$INSPECT_SOURCES_ONLY" == true ]]; then
             python3 /fix/.github/scripts/inspect_build_sources.py /inspection /fix
             exit 0
