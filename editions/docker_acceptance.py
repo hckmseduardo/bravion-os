@@ -38,7 +38,8 @@ def accept(target, outputs):
                'mkdir -p /tmp/local-cli; cd /tmp/local-cli; '
                'printf \'{"name":"bravion-accept-cli","version":"1.0.0","bin":{"bravion-accept-cli":"cli.js"}}\' > package.json; '
                'printf \'#!/usr/bin/env node\nconsole.log("CLI_OK")\n\' > cli.js; chmod +x cli.js; '
-               'npm install --global --ignore-scripts --no-audit --no-fund /tmp/local-cli; '
+               'npm pack --ignore-scripts >/dev/null; '
+               'npm install --global --ignore-scripts --no-audit --no-fund ./bravion-accept-cli-1.0.0.tgz; '
                'test "$(bravion-accept-cli)" = CLI_OK')
         docker('run','--rm','--init',*mounts,image,'bash','-lc',
                'set -e; test "$(cat ~/probe)" = persistent; test "$(cat /workspace/probe)" = project; '
