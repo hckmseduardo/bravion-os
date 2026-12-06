@@ -127,10 +127,15 @@ into the default branch, it can also be started from Actions → Daily image rel
 - A target is skipped only when those inputs already have a complete published
   release. A first run, missing release or failed build is retried. There is no
   timestamp cutoff that could lose changes during a failed or delayed run.
-- Changed system-source payloads use new storage. Release-tooling changes can
-  reuse an existing directory only when its target and complete system-source
-  identity match; the compiler's immutable checkpoint guards still run. Retrying
-  identical payloads resumes their checkpoints. Builds run for at most 23 hours per attempt; a later daily run or
+- Changed material OS stage inputs use new storage. Controller or release-tooling
+  changes can reuse an existing directory only when a trusted main-source tag
+  proves that all other tracked system inputs, the complete stage plan and every
+  stage input fingerprint are identical. Either target's tag can verify the shared
+  input revision. The normal compiler guards independently validate all started
+  stages; no checkpoint is reset. Retrying identical inputs resumes their
+  checkpoints. Before branding strips debug sections, the controller stops only
+  leftover processes executing inside the two build guest roots, using stable
+  process handles and a bounded graceful shutdown. Builds run for at most 23 hours per attempt; a later daily run or
   manual retry can resume a longer build. Never bypass checkpoint validation.
 - The existing `./bravion build` must pass compilation, packaging, SHA-256, archive
   integrity and the kernel/first-boot service boot probe. Release staging verifies
@@ -151,7 +156,11 @@ into the default branch, it can also be started from Actions → Daily image rel
 `Resume one verified image` can resume a failed target independently while the
 other architecture is still building. Supply the original source commit and
 fingerprint; main ancestry, registry connectivity and all existing build and
-publication checks remain mandatory. `Publish verified image assets` retries
+publication checks remain mandatory. Recovery requires independently verified
+existing storage and fails instead of allocating a fresh filesystem when no
+compatible checkpoint can be proved. The daily workflow's manual `existing_only`
+option applies the same protection to a recovery test of both targets.
+`Publish verified image assets` retries
 publication without recompiling: supply a completed daily/resume workflow run
 with a successful build/upload, plus its original target, commit and fingerprint.
 The current publisher verifies the original checkout and transferred receipts;

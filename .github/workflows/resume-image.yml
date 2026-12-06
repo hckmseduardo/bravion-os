@@ -96,3 +96,4 @@ jobs:
       target: ${{ inputs.target }}
       fingerprint: ${{ inputs.fingerprint }}
       source_sha: ${{ inputs.source_sha }}
+      existing_only: true

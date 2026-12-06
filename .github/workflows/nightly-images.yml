@@ -10,6 +10,10 @@ on:
         type: choice
         default: all
         options: [all, pi4-arm64, amd64]
+      existing_only:
+        description: Require verified existing storage (recovery test only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,3 +56,4 @@ jobs:
       target: ${{ matrix.target }}
       fingerprint: ${{ matrix.fingerprint }}
       source_sha: ${{ matrix.source_sha }}
+      existing_only: ${{ inputs.existing_only || false }}
