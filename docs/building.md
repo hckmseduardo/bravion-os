@@ -134,6 +134,8 @@ into the default branch, it can also be started from Actions → Daily image rel
   verified revision in the most recent 128 main-history commits can establish
   the input revision. A reused directory keeps its original name; later attempts
   also verify its updated controller digest against these trusted revisions.
+  Historical controllers are parsed as metadata and never imported or executed;
+  only supported literal plans and matching input-reader definitions are used.
   Conflicting source tags block reuse. The normal compiler guards independently validate all started
   stages; no checkpoint is reset. Retrying identical inputs resumes their
   checkpoints. Before branding strips debug sections, the controller stops only

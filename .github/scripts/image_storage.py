@@ -1,5 +1,6 @@
 """Reuse storage only after proving the target, material inputs and stage plan."""
 import argparse
+import ast
 import hashlib
 import importlib.util
 import json
@@ -10,6 +11,7 @@ import sys
 import subprocess
 import tempfile
 import stat
+import types
 
 
 def system_inputs(repo, revision='HEAD'):
@@ -32,6 +34,80 @@ def load_module(path, name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def historical_payload(snapshot, pipeline, fingerprints, target, current_plan):
+    """Read supported controller metadata without importing historical programs."""
+    old = ast.parse((snapshot/'build/pipeline.py').read_text())
+    current = ast.parse(Path(pipeline.__file__).read_text())
+    def functions(tree):
+        return {node.name:node for node in tree.body if isinstance(node,ast.FunctionDef)}
+    before, after = functions(old), functions(current)
+    if any(name not in before or fingerprints.ast_text(before[name]) != fingerprints.ast_text(after[name])
+           for name in ('plan','source_digest','main')):
+        return None
+    def pure_default(node):
+        try:
+            ast.literal_eval(node)
+            return True
+        except (ValueError, TypeError):
+            return ((isinstance(node,(ast.Tuple,ast.List)) and all(pure_default(n) for n in node.elts))
+                    or (isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=='Path'
+                        and len(node.args)==1 and isinstance(node.args[0],ast.Constant)
+                        and isinstance(node.args[0].value,str) and not node.keywords))
+    def safe_definition(node):
+        return (isinstance(node,ast.FunctionDef) and not node.decorator_list
+                and all(pure_default(n) for n in node.args.defaults+node.args.kw_defaults if n is not None)
+                and not any(isinstance(n,ast.Call) for annotation in
+                            [node.returns]+[a.annotation for a in node.args.posonlyargs+node.args.args+node.args.kwonlyargs]
+                            if annotation is not None for n in ast.walk(annotation)))
+    constants = {}
+    names = {'TARGETS','STEPS','CONTAINER_STEPS'}
+    reserved = names|{'Path','hashlib','stat','str','sorted','ValueError'}
+    main_guards = [fingerprints.ast_text(n) for n in current.body if isinstance(n,ast.If)]
+    modules = {'argparse','datetime','hashlib','json','os','subprocess','stat','select','signal','time'}
+    for node in old.body:
+        if isinstance(node,ast.Expr) and isinstance(node.value,ast.Constant) and isinstance(node.value.value,str):
+            continue
+        if isinstance(node,ast.Import) and all(n.name in modules and n.asname is None for n in node.names):
+            continue
+        if (isinstance(node,ast.ImportFrom) and node.module=='pathlib' and not node.level
+                and all(n.name=='Path' and n.asname is None for n in node.names)):
+            continue
+        if isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name):
+            name = node.targets[0].id
+            if name not in names or name in constants:
+                return None
+            try:
+                constants[name] = ast.literal_eval(node.value)
+            except (ValueError, TypeError):
+                return None
+            continue
+        if safe_definition(node) and node.name not in reserved:
+            continue
+        if (isinstance(node,ast.ClassDef) and node.name=='Runner' and not node.bases
+                and not node.keywords and not node.decorator_list and all(safe_definition(n) for n in node.body)):
+            continue
+        if isinstance(node,ast.If) and fingerprints.ast_text(node) in main_guards:
+            continue
+        return None
+    if (set(constants)!=names or not isinstance(constants['TARGETS'],dict)
+            or constants['TARGETS'].get(target)!=pipeline.TARGETS[target]
+            or any(not isinstance(constants[name],(tuple,list)) or
+                   any(not isinstance(stage,str) for stage in constants[name])
+                   for name in ('STEPS','CONTAINER_STEPS'))):
+        return None
+    old_runner = next((n for n in old.body if isinstance(n,ast.ClassDef) and n.name=='Runner'),None)
+    current_runner = next(n for n in current.body if isinstance(n,ast.ClassDef) and n.name=='Runner')
+    old_methods, current_methods = functions(old_runner) if old_runner else {}, functions(current_runner)
+    if any(name not in old_methods or fingerprints.ast_text(old_methods[name])!=fingerprints.ast_text(current_methods[name])
+           for name in ('__init__','completed')):
+        return None
+    # Only execute today's known plan function with historical literal data.
+    plan = types.FunctionType(pipeline.plan.__code__,{**pipeline.__dict__,**constants})
+    if plan(target)!=current_plan:
+        return None
+    return pipeline.source_digest(snapshot)
 
 
 def verified_payloads(repo, root, target, pipeline, release):
@@ -94,14 +170,9 @@ def verified_payloads(repo, root, target, pipeline, release):
                     if (historical_file.is_file() and not historical_file.is_symlink()
                             and current_file.is_file() and not current_file.is_symlink()):
                         historical_file.chmod(stat.S_IMODE(current_file.stat().st_mode))
-                historical = load_module(snapshot/'build/pipeline.py', 'storage_historical_pipeline')
-                try:
-                    historical_plan = historical.plan(target)
-                except (ValueError, AttributeError):
-                    historical_plan = None
-                same = (historical_plan == current_plan and
-                        fingerprints.stage_fingerprints(snapshot, target) == current_stages)
-                snapshots[tree] = historical.source_digest(snapshot) if same else None
+                payload = historical_payload(snapshot,pipeline,fingerprints,target,current_plan)
+                snapshots[tree] = (payload if payload is not None and
+                                   fingerprints.stage_fingerprints(snapshot,target)==current_stages else None)
         if snapshots[tree] is not None:
             payloads.add(snapshots[tree])
             if previous in candidates and previous not in invalid:
