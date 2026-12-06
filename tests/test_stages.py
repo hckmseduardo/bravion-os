@@ -22,6 +22,14 @@ class DnsTests(unittest.TestCase):
    self.assertTrue((root/'run/systemd/resolve/stub-resolv.conf').is_file())
 
 class PcGraphicsTests(unittest.TestCase):
+ def test_x86_assembler_precedes_dav1d_and_is_not_selected_on_arm(self):
+  packages=json.loads((pathlib.Path(__file__).parents[1]/'desktop/manifest.json').read_text())['packages']
+  names=[p['name'] for p in m.desktop_package_order('amd64',packages)]
+  self.assertLess(names.index('nasm'),names.index('dav1d'))
+  for target in ['pi4-arm64','parallels-arm64']:
+   arm=[p['name'] for p in m.desktop_package_order(target,packages)]
+   self.assertNotIn('nasm',arm)
+   self.assertIn('dav1d',arm)
  def test_pc_shader_dependencies_are_pinned_and_keep_llvm_versions_compatible(self):
   records=json.loads((pathlib.Path(__file__).parents[1]/'desktop/amd64-shader-tools.json').read_text())
   names=[r['name'] for r in records]
