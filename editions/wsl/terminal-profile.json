@@ -1,0 +1,12 @@
+{
+  "profiles": [{"colorScheme": "Bravion"}],
+  "schemes": [{
+    "name": "Bravion",
+    "background": "#080D1C", "foreground": "#D9E1EE", "cursorColor": "#60D6EE",
+    "selectionBackground": "#32445E",
+    "black": "#080D1C", "red": "#EF7288", "green": "#83D9AF", "yellow": "#E3CD87",
+    "blue": "#6EA9EF", "purple": "#AA94ED", "cyan": "#60D6EE", "white": "#CBD5E1",
+    "brightBlack": "#66758F", "brightRed": "#FFA5B6", "brightGreen": "#B6F2D2", "brightYellow": "#FAE6AC",
+    "brightBlue": "#A6CDFF", "brightPurple": "#D3C1FF", "brightCyan": "#ABF0FF", "brightWhite": "#F1F5F9"
+  }]
+}

@@ -21,7 +21,7 @@ def system_inputs(repo, revision='HEAD'):
         if not record:
             continue
         path = record.split(b'\t',1)[1].decode()
-        if (path.startswith(('.github/','docs/','tests/','desktop/tests/','logs/'))
+        if (path.startswith(('.github/','docs/','tests/','desktop/tests/','logs/','editions/'))
                 or path == 'build/pipeline.py'
                 or path in {'README.md','README.pt-BR.md','CONTRIBUTING.md','AGENTS.md'}):
             continue

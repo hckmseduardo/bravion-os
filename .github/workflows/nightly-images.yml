@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Public image target (AMD64 is experimental)
+        description: Public image or edition target (development builds)
         type: choice
         default: all
-        options: [all, pi4-arm64, amd64]
+        options: [all, pi4-arm64, amd64, parallels-arm64, docker-amd64, docker-arm64, wsl2-amd64]
       existing_only:
         description: Require verified existing storage (recovery test only)
         type: boolean
@@ -40,7 +40,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE_TARGET: ${{ inputs.target || 'all' }}
-        run: python3 .github/scripts/image_release.py plan --target "$IMAGE_TARGET"
+        run: |
+          case "$IMAGE_TARGET" in
+            parallels-arm64|docker-arm64) base=pi4-arm64 ;;
+            docker-amd64|wsl2-amd64) base=amd64 ;;
+            *) base="$IMAGE_TARGET" ;;
+          esac
+          python3 .github/scripts/image_release.py plan --target "$base"
 
   release:
     needs: plan
@@ -57,3 +63,14 @@ jobs:
       fingerprint: ${{ matrix.fingerprint }}
       source_sha: ${{ matrix.source_sha }}
       existing_only: ${{ inputs.existing_only || false }}
+
+  editions:
+    needs: [plan, release]
+    # The established images finish first. An unchanged successful base can be
+    # reused, but editions never compete with an unfinished primary build.
+    if: always() && needs.plan.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped') && (github.event_name == 'schedule' || inputs.target == 'all' || contains(inputs.target, 'docker-') || contains(inputs.target, 'parallels-') || contains(inputs.target, 'wsl2-'))
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-editions.yml
+    with:
+      target: ${{ inputs.target || 'all' }}

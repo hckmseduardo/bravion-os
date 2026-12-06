@@ -36,7 +36,7 @@ def fingerprint(repo, revision='HEAD'):
             continue
         _, path_bytes = record.split(b'\t', 1)
         path = path_bytes.decode()
-        if (path.startswith(('docs/', 'tests/', 'desktop/tests/', 'logs/'))
+        if (path.startswith(('docs/', 'tests/', 'desktop/tests/', 'logs/', 'editions/'))
                 or path in {'README.md', 'README.pt-BR.md', 'CONTRIBUTING.md', 'AGENTS.md'}
                 or (path.startswith('.github/') and path not in RELEASE_INPUTS)):
             continue
