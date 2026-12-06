@@ -153,3 +153,14 @@ class SnapshotProofTests(unittest.TestCase):
    commit();pipeline=m.load_module(repo/'build/pipeline.py','fixture_current_pipeline')
    proofs=m.verified_payloads(repo,storage,'amd64',pipeline,release)
    self.assertEqual(m.choose_storage(storage,'amd64',pipeline.source_digest(repo),release.fingerprint(repo),[n for n,_ in pipeline.plan('amd64')],proofs),candidate)
+ def test_historical_controller_commands_are_data_and_are_never_executed(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d)
+   repo,storage,candidate,_,_,release,git,commit=self.setup_repo(root)
+   controller=repo/'build/pipeline.py';original=controller.read_text();marker=root/'unexpected-command'
+   controller.write_text(original+f'\nPath({str(marker)!r}).write_text("unexpected historical execution")\n');commit()
+   controller.write_text(original+'\n# corrected controller\n');commit()
+   pipeline=m.load_module(controller,'fixture_current_pipeline')
+   proofs=m.verified_payloads(repo,storage,'amd64',pipeline,release)
+   self.assertFalse(marker.exists())
+   self.assertEqual(m.choose_storage(storage,'amd64',pipeline.source_digest(repo),release.fingerprint(repo),[n for n,_ in pipeline.plan('amd64')],proofs),candidate)
