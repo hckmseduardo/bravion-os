@@ -15,6 +15,7 @@ REPO = Path('/workspace')
 sys.path.insert(0, str(REPO / 'build'))
 import stages
 import fingerprints
+from base_proof import validate_identity
 
 
 def run(*args, **kwargs):
@@ -130,10 +131,10 @@ def main(target):
     proof = json.loads(Path('/edition/base-proof.json').read_text())
     actual = json.loads((origin / 'pipeline-state/identity.json').read_text())
     expected = fingerprints.stage_fingerprints(REPO, proof['base_target'])
-    if (actual != {'target':proof['base_target'],'source':proof['base_source']}
-            or json.loads((origin / 'pipeline-state/inputs.json').read_text()) != expected
-            or not (origin / 'pipeline-state/verify-artifacts.done').is_file()):
-        raise ValueError('Mounted base checkpoint proof differs from current source')
+    proof['base_checkpoint_source'] = proof['base_source']
+    proof['base_source'] = validate_identity(proof, actual,
+        json.loads((origin / 'pipeline-state/inputs.json').read_text()), expected,
+        (origin / 'pipeline-state/verify-artifacts.done').is_file())
     try:
         with tempfile.TemporaryDirectory(prefix='work-', dir='/edition') as directory:
             work = Path(directory)

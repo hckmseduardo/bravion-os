@@ -21,6 +21,7 @@ def load(name, path):
 m=load('edition_contract','.github/scripts/edition_release.py')
 transport=load('edition_transport','editions/reassemble.py')
 uefi=load('edition_uefi','editions/uefi_boot.py')
+proofs=load('edition_proofs','editions/base_proof.py')
 
 
 class EditionTests(unittest.TestCase):
@@ -110,6 +111,17 @@ class EditionTests(unittest.TestCase):
         self.assertNotIn('-kernel',command)
         self.assertNotIn('-append',command)
         self.assertTrue(any('snapshot=on' in arg for arg in command))
+
+    def test_resumed_identity_can_differ_from_last_progress_but_needs_full_git_and_stage_proof(self):
+        old,new='a'*64,'b'*64
+        proof=dict(base_target='pi4-arm64',base_source=old,base_verified_identities=[old,new])
+        actual=dict(target='pi4-arm64',source=new)
+        stages=dict(lfs='1'*64,cosmic='2'*64)
+        self.assertEqual(proofs.validate_identity(proof,actual,stages,stages,True),new)
+        for identity,recorded,complete in [(actual|{'source':'c'*64},stages,True),
+                (actual|{'target':'amd64'},stages,True),(actual,stages|{'lfs':'3'*64},True),(actual,stages,False)]:
+            with self.assertRaisesRegex(ValueError,'verified Git proof'):
+                proofs.validate_identity(proof,identity,recorded,stages,complete)
 
     def test_unchanged_published_editions_skip_and_failed_editions_retry(self):
         target='docker-amd64'

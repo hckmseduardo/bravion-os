@@ -38,7 +38,11 @@ def select_base(repo, root, target):
     allowed = proofs.get(selected.name.rsplit('-', 1)[-1], set()) | {pipeline.source_digest(repo)}
     if state.get('source') not in allowed:
         raise ValueError('Native base source receipt does not match the verified Git snapshot')
-    return selected, state
+    # status.json records the last stage that actually ran. A verified resume
+    # may update identity.json without running that already completed stage.
+    # Preserve every independently proved equivalent identity for the mounted
+    # check, rather than confusing this progress snapshot with identity.json.
+    return selected, state | {'verified_identities': sorted(allowed)}
 
 
 def build(target, root, fingerprint, source):
@@ -60,7 +64,8 @@ def build(target, root, fingerprint, source):
         if shutil.disk_usage(root).free < 18 * 1024**3:
             raise ValueError('Edition packaging needs 18 GiB free without removing existing checkpoints')
         proof = dict(target=target, fingerprint=fingerprint, source_sha=source,
-                     base_target=state['target'], base_source=state['source'], base_storage=parent.name)
+                     base_target=state['target'], base_source=state['source'], base_storage=parent.name,
+                     base_verified_identities=state['verified_identities'])
         (output / 'base-proof.json').write_text(json.dumps(proof, indent=2) + '\n')
         arch = 'amd64' if expected == 'x86_64' else 'arm64'
         image = 'bravion-edition-builder-' + arch
