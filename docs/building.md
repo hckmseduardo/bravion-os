@@ -127,8 +127,10 @@ into the default branch, it can also be started from Actions → Daily image rel
 - A target is skipped only when those inputs already have a complete published
   release. A first run, missing release or failed build is retried. There is no
   timestamp cutoff that could lose changes during a failed or delayed run.
-- Changed inputs use new storage. Retrying identical inputs resumes their existing
-  checkpoints. Builds run for at most 23 hours per attempt; a later daily run or
+- Changed system-source payloads use new storage. Release-tooling changes can
+  reuse an existing directory only when its target and complete system-source
+  identity match; the compiler's immutable checkpoint guards still run. Retrying
+  identical payloads resumes their checkpoints. Builds run for at most 23 hours per attempt; a later daily run or
   manual retry can resume a longer build. Never bypass checkpoint validation.
 - The existing `./bravion build` must pass compilation, packaging, SHA-256, archive
   integrity and the kernel/first-boot service boot probe. Release staging verifies
@@ -138,19 +140,29 @@ into the default branch, it can also be started from Actions → Daily image rel
   stay on the native worker. Files over 1,900 MiB are split into ordered parts,
   with `REASSEMBLE.txt` instructions and a checksum of the reconstructed image.
 - Assets are uploaded to a **draft** and only published as a development
-  **prerelease** after every remote asset is present. Failed uploads leave a draft
+  **prerelease** after every remote asset's name, size, SHA-256 and upload state
+  match. Authenticated listing recovers drafts hidden by the tag endpoint, and
+  matching uploaded files are reused. Failed uploads leave a draft
   for retry. Existing public assets are never overwritten. Releases use tags of
   the form `nightly-<target>-<input fingerprint>`, pointing at the exact build
   commit. These builds do not imply verified graphical login or physical hardware
   compatibility, and do not replace stable releases.
+
+`Resume one verified image` can resume a failed target independently while the
+other architecture is still building. Supply the original source commit and
+fingerprint; main ancestry, registry connectivity and all existing build and
+publication checks remain mandatory. `Publish verified image assets` retries
+publication without recompiling: supply a completed daily/resume workflow run
+with a successful build/upload, plus its original target, commit and fingerprint.
+The current publisher verifies the original checkout and transferred receipts;
+it does not change the build's source identity or overwrite an existing public release.
 
 ### Worker setup
 
 Register trusted native **Linux** workers in this repository with the custom label
 `bravion-arm64` (AArch64) or `bravion-amd64` (x86-64). Each needs Python 3.11+, Bash,
 Git, XZ, access to privileged Docker, at least 80 GiB free for a fresh build and
-preferably 8–16 GiB RAM. No native workers were registered when this workflow was
-prepared; registering them is required before image jobs can execute.
+preferably 8–16 GiB RAM. Register workers before starting image jobs.
 
 `Build worker preflight` checks both registered workers when its workflow changes
 on `release` or `main`, and can also be dispatched manually after promotion. It
@@ -162,14 +174,18 @@ verifies worker prerequisites, not completion of a full operating-system build.
 
 Make `/var/lib/bravion-builds` writable by the worker account, or set the repository
 Actions variable `BRAVION_STORAGE_ROOT` to another dedicated storage parent.
-Daily storage is `<parent>/nightly-<target>-<input fingerprint>`. Retain failed
+New daily storage is `<parent>/nightly-<target>-<input fingerprint>`; the workflow
+prints the selected path when an identical system payload reuses older storage.
+Retain failed
 storage when resuming; after successful publication, old build directories can
 be archived or removed by the operator to recover space. The workflow does not
-automatically delete build state. Temporary Actions transfer artifacts expire
+automatically delete build state. Filesystem-free blocks are returned to sparse
+backing files when builds exit; live files and checkpoints are retained.
+Temporary Actions transfer artifacts expire
 after seven days; published GitHub Release assets remain available.
 
 The planner and native compiler have read-only repository permissions. Only the
-hosted publication job receives `contents: write`, using the built-in
+hosted publication job receives `contents: write` and artifact read access, using the built-in
 `GITHUB_TOKEN`; no personal token is needed. Image jobs only accept `main` and
 never run untrusted pull requests. Native builds share the existing per-target
 concurrency lock with manual builds.

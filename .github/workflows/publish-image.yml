@@ -1,0 +1,121 @@
+name: Publish verified image assets
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      fingerprint:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+      build_run_id:
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target whose build and artifact upload passed
+        type: choice
+        required: true
+        options: [pi4-arm64, amd64]
+      fingerprint:
+        description: Original verified image-input fingerprint
+        type: string
+        required: true
+      source_sha:
+        description: Original exact source commit on main
+        type: string
+        required: true
+      build_run_id:
+        description: Completed trusted workflow containing the verified image artifact
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: image-publish-${{ inputs.target }}-${{ inputs.fingerprint }}
+      cancel-in-progress: false
+    env:
+      IMAGE_TARGET: ${{ inputs.target }}
+      IMAGE_FINGERPRINT: ${{ inputs.fingerprint }}
+      IMAGE_SOURCE_SHA: ${{ inputs.source_sha }}
+      IMAGE_BUILD_RUN: ${{ inputs.build_run_id || github.run_id }}
+    steps:
+      - name: Validate identifiers and authorize the successful artifact producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          target, digest, source, run = (os.environ[k] for k in ('IMAGE_TARGET','IMAGE_FINGERPRINT','IMAGE_SOURCE_SHA','IMAGE_BUILD_RUN'))
+          assert target in {'pi4-arm64','amd64'}
+          assert re.fullmatch('[0-9a-f]{64}', digest) and re.fullmatch('[0-9a-f]{40}', source) and re.fullmatch('[0-9]+', run)
+          repo = os.environ['GITHUB_REPOSITORY']
+          base = os.environ['GITHUB_API_URL'] + '/repos/' + repo
+          def api(path):
+              request = urllib.request.Request(base + path, headers={'Authorization':'Bearer ' + os.environ['GH_TOKEN'], 'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+          execution = api('/actions/runs/' + run)
+          assert execution['repository']['full_name'].lower() == repo.lower()
+          assert execution['head_branch'] == 'main' and execution['event'] in {'workflow_dispatch','schedule'}
+          assert execution['path'].split('@',1)[0] in {'.github/workflows/nightly-images.yml','.github/workflows/resume-image.yml'}
+          assert re.fullmatch('[0-9a-f]{40}', execution['head_sha'])
+          if run != os.environ['GITHUB_RUN_ID']:
+              assert execution['status'] == 'completed', 'Wait for the original publishing attempt to finish'
+          jobs = api('/actions/runs/' + run + '/jobs?per_page=100')['jobs']
+          prefix = f'release ({target}, {digest}, '
+          assert any(j['conclusion'] == 'success' and (j['name'] == 'resume / build' or (j['name'].startswith(prefix) and j['name'].endswith('/ build'))) for j in jobs), 'No successful trusted build for this artifact'
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write('IMAGE_PRODUCER_SHA=' + execution['head_sha'] + '\n')
+          print('PASS: trusted main-branch producer and successful verified build')
+          PY
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Verify original source and producer ancestry
+        run: |
+          git -C source merge-base --is-ancestor "$IMAGE_SOURCE_SHA" origin/main
+          git -C source merge-base --is-ancestor "$IMAGE_PRODUCER_SHA" origin/main
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          path: publisher
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: image-${{ inputs.target }}
+          path: ${{ runner.temp }}/release-assets
+          run-id: ${{ env.IMAGE_BUILD_RUN }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - name: Publish complete development prerelease using current publishing tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_ASSETS: ${{ runner.temp }}/release-assets
+        run: |
+          python3 - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('publisher', Path('publisher/.github/scripts/image_release.py'))
+          publisher = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(publisher)
+          publisher.publish(Path('source').resolve(), os.environ['IMAGE_TARGET'], os.environ['IMAGE_FINGERPRINT'], os.environ['IMAGE_SOURCE_SHA'], Path(os.environ['IMAGE_ASSETS']), os.environ['GITHUB_REPOSITORY'])
+          PY

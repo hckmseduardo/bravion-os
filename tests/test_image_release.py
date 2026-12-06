@@ -17,6 +17,13 @@ spec.loader.exec_module(m)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_draft_lookup_falls_back_to_authenticated_paginated_listing(self):
+        draft = dict(id=42, tag_name='nightly-test', draft=True, assets=[])
+        page = [dict(tag_name='other-' + str(i)) for i in range(100)]
+        with patch.object(m, 'api', side_effect=[None, page, [draft]]) as api:
+            self.assertEqual(m.release_for('owner/repo', 'nightly-test'), draft)
+            self.assertTrue(api.call_args.args[0].endswith('page=2'))
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -100,6 +107,13 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(m.fingerprint(self.repo), self.digest)
         result = m.plan(self.repo, 'pi4-arm64', 'owner/repo', lambda *_: self.release())
         self.assertEqual(result, {'include': []})
+
+    def test_publication_policy_is_part_of_the_release_identity(self):
+        workflow = self.repo / '.github/workflows/publish-image.yml'
+        workflow.parent.mkdir(parents=True, exist_ok=True)
+        workflow.write_text('name: Publish verified assets\n')
+        self.commit()
+        self.assertNotEqual(m.fingerprint(self.repo), self.digest)
 
     def test_missing_and_draft_releases_are_retried(self):
         for release in [None, self.release(draft=True)]:
@@ -205,7 +219,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_remote_assets_must_all_exist_before_draft_is_published(self):
         _, destination, _ = self.prepared()
-        release = {'assets': [{'name': p.name, 'size': p.stat().st_size} for p in destination.iterdir()]}
+        release = {'assets': [{'name': p.name, 'size': p.stat().st_size, 'digest': 'sha256:' + m.checksum(p), 'state': 'uploaded'} for p in destination.iterdir()]}
         with patch.object(m, 'release_for', side_effect=[None, release]), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release') as command:
             m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
             self.assertIn('--draft=false', command.call_args.args)
@@ -213,6 +227,26 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
             self.assertFalse(any('edit' in call.args for call in command.call_args_list))
+
+    def test_verified_draft_assets_are_reused_and_remote_digest_mismatch_blocks_publication(self):
+        _, destination, _ = self.prepared()
+        release = dict(draft=True, assets=[dict(name=p.name, size=p.stat().st_size, digest='sha256:' + m.checksum(p), state='uploaded') for p in destination.iterdir()])
+        with patch.object(m, 'release_for', return_value=release), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release') as command:
+            m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
+            self.assertFalse(any(c.args[1] == 'upload' for c in command.call_args_list))
+            self.assertIn('--draft=false', command.call_args.args)
+        release['assets'][0]['digest'] = 'sha256:' + '0' * 64
+        with patch.object(m, 'release_for', return_value=release), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release') as command:
+            with self.assertRaisesRegex(ValueError, 'Remote release assets'):
+                m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
+            self.assertFalse(any('--draft=false' in c.args for c in command.call_args_list))
+
+    def test_invisible_uploaded_draft_is_retained_without_publishing(self):
+        _, destination, _ = self.prepared()
+        with patch.object(m, 'release_for', return_value=None), patch.object(m, 'ensure_source_tag'), patch.object(m, 'gh_release') as command:
+            with self.assertRaisesRegex(ValueError, 'draft is not visible'):
+                m.publish(self.repo, 'pi4-arm64', self.digest, self.source, destination, 'owner/repo')
+            self.assertFalse(any('--draft=false' in c.args for c in command.call_args_list))
 
     def test_public_release_is_never_overwritten(self):
         _, destination, _ = self.prepared()
