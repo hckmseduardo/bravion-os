@@ -16,6 +16,10 @@ jobs:
     runs-on: [self-hosted, Linux, '${{ matrix.target == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Inspect capacity without modifying build storage
         env:
           STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
@@ -29,6 +33,42 @@ jobs:
           for status in sorted(root.glob('nightly-'+os.environ['TARGET']+'-*/status/status.json')):
               print(status.parent.parent.name,status.read_text())
           subprocess.run(['docker','ps','--format','{{.Names}} {{.Status}}'],check=True)
+          PY
+      - name: Compare mounted native checkpoints with the current edition proof
+        env:
+          STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util,json,os,subprocess,sys
+          from pathlib import Path
+          repo=Path.cwd();sys.path.insert(0,str(repo/'.github/scripts'))
+          import edition_build
+          target='docker-amd64' if os.environ['TARGET']=='amd64' else 'docker-arm64'
+          selected,state=edition_build.select_base(repo,Path(os.environ['STORAGE']),target)
+          print('HOST STATUS',json.dumps(state),flush=True)
+          code='''
+          import json,sys,subprocess
+          from pathlib import Path
+          sys.path.insert(0,'/audit/build')
+          import fingerprints,pipeline
+          Path('/origin').mkdir()
+          subprocess.run(['mount','-o','loop,ro,noload','/base/build.ext4','/origin'],check=True)
+          try:
+              root=Path('/origin/pipeline-state')
+              identity=json.loads((root/'identity.json').read_text())
+              before=json.loads((root/'inputs.json').read_text())
+              after=fingerprints.stage_fingerprints(Path('/audit'),identity['target'])
+              print('MOUNTED IDENTITY',identity)
+              print('CURRENT SOURCE DIGEST',pipeline.source_digest(Path('/audit')))
+              print('MISMATCHED STAGES',{k:[before.get(k),after.get(k)] for k in before.keys()|after.keys() if before.get(k)!=after.get(k)})
+              print('VERIFY CHECKPOINT',(root/'verify-artifacts.done').is_file())
+          finally:
+              subprocess.run(['umount','/origin'],check=True)
+          '''
+          import textwrap
+          image='bravion-edition-builder-'+('amd64' if os.environ['TARGET']=='amd64' else 'arm64')
+          subprocess.run(['docker','run','--rm','--init','--privileged','--network','none','--mount',f'type=bind,src={selected},dst=/base,readonly','--mount',f'type=bind,src={repo},dst=/audit,readonly',image,'python3','-c',textwrap.dedent(code)],check=True)
           PY
   windows:
     continue-on-error: ${{ matrix.arch == 'aarch64' }}
