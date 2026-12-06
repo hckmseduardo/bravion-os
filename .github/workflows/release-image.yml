@@ -26,6 +26,9 @@ jobs:
     concurrency:
       group: image-${{ inputs.target }}
       cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: source
     env:
       IMAGE_TARGET: ${{ inputs.target }}
       IMAGE_FINGERPRINT: ${{ inputs.fingerprint }}
@@ -36,6 +39,17 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
+          path: source
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          path: workflow-tools
+      - name: Select storage for the exact system-source payload
+        run: |
+          python3 "$GITHUB_WORKSPACE/workflow-tools/.github/scripts/image_storage.py" \
+            --repo "$GITHUB_WORKSPACE/source" --root "$IMAGE_STORAGE_ROOT" \
+            --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT"
       - name: Check source and worker prerequisites
         shell: bash
         run: |
@@ -53,13 +67,13 @@ jobs:
         run: |
           set -euo pipefail
           ./bravion build --target "$IMAGE_TARGET" \
-            --storage "$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$IMAGE_FINGERPRINT" \
+            --storage "$IMAGE_BUILD_STORAGE" \
             --source-cache "$IMAGE_STORAGE_ROOT/source-cache" --jobs 1
       - name: Prepare verified public assets
         run: |
           python3 .github/scripts/image_release.py prepare \
             --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT" --source-sha "$IMAGE_SOURCE_SHA" \
-            --outputs "$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$IMAGE_FINGERPRINT/outputs" \
+            --outputs "$IMAGE_BUILD_STORAGE/outputs" \
             --destination "$IMAGE_TRANSFER"
       - name: Transfer release assets to the publisher
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -82,27 +96,12 @@ jobs:
 
   publish:
     needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ inputs.source_sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: image-${{ inputs.target }}
-          path: ${{ runner.temp }}/release-assets
-      - name: Publish complete development prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          IMAGE_TARGET: ${{ inputs.target }}
-          IMAGE_FINGERPRINT: ${{ inputs.fingerprint }}
-          IMAGE_SOURCE_SHA: ${{ inputs.source_sha }}
-          IMAGE_ASSETS: ${{ runner.temp }}/release-assets
-        run: |
-          python3 .github/scripts/image_release.py publish \
-            --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT" \
-            --source-sha "$IMAGE_SOURCE_SHA" --destination "$IMAGE_ASSETS"
+      actions: read
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      target: ${{ inputs.target }}
+      fingerprint: ${{ inputs.fingerprint }}
+      source_sha: ${{ inputs.source_sha }}
+      build_run_id: ${{ github.run_id }}

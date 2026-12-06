@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TARGETS = {'pi4-arm64': 'raspberry-pi4-arm64', 'amd64': 'amd64'}
 PART_BYTES = 1900 * 1024**2  # GitHub requires each release asset to be under 2 GiB.
 RELEASE_INPUTS = {'.github/scripts/image_release.py',
+                  '.github/scripts/image_storage.py', '.github/workflows/publish-image.yml',
                   '.github/workflows/nightly-images.yml', '.github/workflows/release-image.yml'}
 
 
@@ -71,7 +72,22 @@ def api(path, data=None):
 
 
 def release_for(repository, tag):
-    return api(f'/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe="")}')
+    release = api(f'/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe="")}')
+    if release is not None:
+        return release
+    # Drafts can be absent from the tag endpoint even for the publishing token.
+    # Authenticated release listings retain the draft and its uploaded assets.
+    page = 1
+    while True:
+        releases = api(f'/repos/{repository}/releases?per_page=100&page={page}')
+        if not isinstance(releases, list):
+            raise RuntimeError('Cannot list releases; refusing to assume a draft is absent')
+        for release in releases:
+            if release['tag_name'] == tag:
+                return release
+        if len(releases) < 100:
+            return None
+        page += 1
 
 
 def tag_for(repository, tag):
@@ -247,12 +263,19 @@ def publish(repo, target, digest, source, destination, repository):
         if release is None:
             gh_release(repository, 'create', tag, '--target', source, '--title', f'Bravion OS {manifest["version"]} — {target}',
                '--draft', '--prerelease', '--latest=false', '--notes-file', str(notes_path))
+        existing = {a['name']: a for a in (release or {}).get('assets', [])}
         for path in sorted(destination.iterdir()):
+            asset = existing.get(path.name, {})
+            if (asset.get('state') == 'uploaded' and asset.get('size') == path.stat().st_size
+                    and asset.get('digest') == 'sha256:' + checksum(path)):
+                continue
             gh_release(repository, 'upload', tag, str(path), '--clobber')
         # A failed or interrupted upload leaves a draft, so tomorrow retries.
         release = release_for(repository, tag)
-        actual = {a['name']: a['size'] for a in release['assets']}
-        expected = {p.name: p.stat().st_size for p in destination.iterdir()}
+        if release is None:
+            raise ValueError('Uploaded draft is not visible; draft retained for a publishing retry')
+        actual = {a['name']: (a['size'], a.get('digest'), a.get('state')) for a in release['assets']}
+        expected = {p.name: (p.stat().st_size, 'sha256:' + checksum(p), 'uploaded') for p in destination.iterdir()}
         if actual != expected:
             raise ValueError('Remote release assets are incomplete or unexpected; draft retained')
         gh_release(repository, 'edit', tag, '--draft=false', '--prerelease', '--latest=false', '--notes-file', str(notes_path))

@@ -90,6 +90,7 @@ jobs:
     needs: [verify, network]
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/release-image.yml
     with:
       target: ${{ inputs.target }}
