@@ -83,7 +83,8 @@ class SnapshotProofTests(unittest.TestCase):
    self.assertNotEqual(pipeline.source_digest(repo),payload)
    before={f:f.read_bytes() for f in candidate.rglob('*') if f.is_file()}
    proofs=m.verified_payloads(repo,storage,'amd64',pipeline,release)
-   self.assertEqual(proofs,{digest:{payload}})
+   self.assertIn(payload,proofs[digest])
+   self.assertIn(pipeline.source_digest(repo),proofs[digest])
    chosen=m.choose_storage(storage,'amd64',pipeline.source_digest(repo),release.fingerprint(repo),[n for n,_ in pipeline.plan('amd64')],proofs)
    self.assertEqual(chosen,candidate)
    self.assertEqual(before,{f:f.read_bytes() for f in candidate.rglob('*') if f.is_file()})
@@ -130,3 +131,25 @@ class SnapshotProofTests(unittest.TestCase):
    self.assertIn('refusing a fresh recovery build',result.stderr)
    self.assertFalse(environment.exists())
    self.assertEqual(list(storage.iterdir()),[candidate])
+ def test_second_attempt_reuses_the_controller_identity_saved_in_an_older_directory(self):
+  with tempfile.TemporaryDirectory() as d:
+   repo,storage,candidate,_,_,release,git,commit=self.setup_repo(pathlib.Path(d))
+   with (repo/'build/pipeline.py').open('a') as f:f.write('\n# first lifecycle correction\n')
+   commit();pipeline=m.load_module(repo/'build/pipeline.py','fixture_current_pipeline')
+   status=json.loads((candidate/'status/status.json').read_text())
+   status['source']=pipeline.source_digest(repo)
+   (candidate/'status/status.json').write_text(json.dumps(status))
+   proofs=m.verified_payloads(repo,storage,'amd64',pipeline,release)
+   self.assertEqual(m.choose_storage(storage,'amd64',status['source'],release.fingerprint(repo),[n for n,_ in pipeline.plan('amd64')],proofs),candidate)
+ def test_another_controller_correction_recovers_an_unpublished_main_revision(self):
+  with tempfile.TemporaryDirectory() as d:
+   repo,storage,candidate,_,_,release,git,commit=self.setup_repo(pathlib.Path(d))
+   with (repo/'build/pipeline.py').open('a') as f:f.write('\n# first lifecycle correction\n')
+   commit();intermediate=m.load_module(repo/'build/pipeline.py','fixture_intermediate_pipeline')
+   status=json.loads((candidate/'status/status.json').read_text())
+   status['source']=intermediate.source_digest(repo)
+   (candidate/'status/status.json').write_text(json.dumps(status))
+   with (repo/'build/pipeline.py').open('a') as f:f.write('\n# next lifecycle correction before publication\n')
+   commit();pipeline=m.load_module(repo/'build/pipeline.py','fixture_current_pipeline')
+   proofs=m.verified_payloads(repo,storage,'amd64',pipeline,release)
+   self.assertEqual(m.choose_storage(storage,'amd64',pipeline.source_digest(repo),release.fingerprint(repo),[n for n,_ in pipeline.plan('amd64')],proofs),candidate)
