@@ -8,7 +8,10 @@ import uuid
 
 
 def docker(*args, **kwargs):
-    return subprocess.run(['docker', *map(str,args)], check=True, capture_output=True, text=True, timeout=300, **kwargs).stdout.strip()
+    try:
+        return subprocess.run(['docker', *map(str,args)], check=True, capture_output=True, text=True, timeout=300, **kwargs).stdout.strip()
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError('Docker acceptance command failed:\n' + (error.stdout + error.stderr)[-6000:]) from error
 
 
 def accept(target, outputs):
@@ -21,9 +24,10 @@ def accept(target, outputs):
     docker('run','--rm','--init',image,'bash','-lc',
            'set -e; test "$(id -u)" = 1000; getent hosts github.com; '
            'curl --fail --connect-timeout 20 --max-time 90 --retry 3 --head https://github.com; '
-           'git ls-remote https://github.com/hckmseduardo/bravion-os.git HEAD; '
-           'python3 -c "import ssl, sqlite3; assert ssl.create_default_context().get_ca_certs(); '
-           'assert sqlite3.connect(\":memory:\").execute(\"select 1\").fetchone()==(1,)"')
+           'git ls-remote https://github.com/hckmseduardo/bravion-os.git HEAD')
+    docker('run','--rm','--init',image,'python3','-c',
+           'import ssl, sqlite3; assert ssl.create_default_context().get_ca_certs(); '
+           'assert sqlite3.connect(":memory:").execute("select 1").fetchone()==(1,)')
     name = 'bravion-accept-' + uuid.uuid4().hex
     home, projects = name+'-home', name+'-projects'
     volumes = []
