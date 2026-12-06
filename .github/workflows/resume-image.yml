@@ -1,0 +1,97 @@
+name: Resume one verified image
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Failed target to resume using its original verified inputs
+        required: true
+        type: choice
+        options: [pi4-arm64, amd64]
+      fingerprint:
+        description: Original 64-character image-input fingerprint
+        required: true
+        type: string
+      source_sha:
+        description: Original 40-character source commit on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    env:
+      RESUME_FINGERPRINT: ${{ inputs.fingerprint }}
+      RESUME_SOURCE: ${{ inputs.source_sha }}
+    steps:
+      - name: Validate immutable input identifiers
+        run: |
+          [[ "$RESUME_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$RESUME_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify trusted main ancestry and exact original payload
+        run: |
+          git merge-base --is-ancestor "$RESUME_SOURCE" origin/main
+          python3 - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          repo = Path.cwd()
+          spec = importlib.util.spec_from_file_location('release', repo/'.github/scripts/image_release.py')
+          release = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(release)
+          release.verify_source(repo, os.environ['RESUME_FINGERPRINT'], os.environ['RESUME_SOURCE'])
+          print('PASS: original source and image inputs verified; checkpoint guards remain active')
+          PY
+
+  network:
+    needs: verify
+    runs-on: [self-hosted, Linux, '${{ inputs.target == ''amd64'' && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    timeout-minutes: 10
+    concurrency:
+      group: image-${{ inputs.target }}
+      cancel-in-progress: false
+    env:
+      IMAGE_TARGET: ${{ inputs.target }}
+    steps:
+      - name: Check Cargo registry DNS and HTTPS on host and inside Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe="$RUNNER_TEMP/bravion-registry-$GITHUB_RUN_ID-$IMAGE_TARGET.py"
+          cat > "$probe" <<'PY'
+          import socket, time, urllib.error, urllib.request
+          urls = ['https://index.crates.io/config.json', 'https://index.crates.io/co/lo/color-eyre']
+          for attempt in range(1, 4):
+              try:
+                  socket.getaddrinfo('index.crates.io', 443)
+                  for url in urls:
+                      with urllib.request.urlopen(url, timeout=20) as response:
+                          response.read(1)
+                          print(f'PASS: Cargo registry URL={url} HTTP={response.status}', flush=True)
+                  break
+              except (OSError, urllib.error.URLError) as error:
+                  print(f'Cargo network attempt={attempt}/3 failed: {error}', flush=True)
+                  if attempt == 3:
+                      raise
+                  time.sleep(5 * 2**(attempt-1))
+          PY
+          python3 "$probe"
+          docker run --rm --init --interactive --network bridge \
+            "bravion-builder-$IMAGE_TARGET" python3 - < "$probe"
+
+  resume:
+    needs: [verify, network]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-image.yml
+    with:
+      target: ${{ inputs.target }}
+      fingerprint: ${{ inputs.fingerprint }}
+      source_sha: ${{ inputs.source_sha }}
