@@ -1,0 +1,138 @@
+name: Build and accept one derived edition
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      fingerprint:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, '${{ endsWith(inputs.target, ''amd64'') && ''bravion-amd64'' || ''bravion-arm64'' }}']
+    timeout-minutes: 1380
+    concurrency:
+      group: edition-${{ inputs.target }}
+      cancel-in-progress: false
+    env:
+      EDITION_TARGET: ${{ inputs.target }}
+      EDITION_FINGERPRINT: ${{ inputs.fingerprint }}
+      EDITION_SOURCE_SHA: ${{ inputs.source_sha }}
+      EDITION_STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build from proven native checkpoints without modifying them
+        run: |
+          python3 .github/scripts/edition_build.py --target "$EDITION_TARGET" \
+            --root "$EDITION_STORAGE" --fingerprint "$EDITION_FINGERPRINT" --source-sha "$EDITION_SOURCE_SHA"
+      - name: Prepare verified edition assets
+        run: |
+          staging="$RUNNER_TEMP/edition-$EDITION_TARGET-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf 'EDITION_TRANSFER=%s\n' "$staging" >> "$GITHUB_ENV"
+          python3 .github/scripts/edition_release.py prepare --target "$EDITION_TARGET" \
+            --fingerprint "$EDITION_FINGERPRINT" --source-sha "$EDITION_SOURCE_SHA" \
+            --outputs "$EDITION_OUTPUTS" --destination "$staging"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: edition-${{ inputs.target }}
+          path: ${{ env.EDITION_TRANSFER }}/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Stop only this job's edition builder
+        if: always()
+        run: |
+          mapfile -t containers < <(docker ps -aq --filter "label=io.bravion.edition-run=$GITHUB_RUN_ID" --filter "label=io.bravion.edition-target=$EDITION_TARGET")
+          if (( ${#containers[@]} )); then docker stop --time 5 "${containers[@]}"; fi
+  windows:
+    needs: build
+    if: startsWith(inputs.target, 'wsl2-')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      EDITION_TARGET: ${{ inputs.target }}
+      EDITION_FINGERPRINT: ${{ inputs.fingerprint }}
+      EDITION_SOURCE_SHA: ${{ inputs.source_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: startsWith(inputs.target, 'wsl2-')
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: startsWith(inputs.target, 'wsl2-')
+        with:
+          name: edition-${{ inputs.target }}
+          path: edition-assets
+      - name: Reassemble and verify the complete WSL package
+        if: startsWith(inputs.target, 'wsl2-')
+        shell: powershell
+        run: python editions/reassemble.py edition-assets test-image
+      - name: Import actual Bravion WSL2 and test account, sudo and tools
+        if: startsWith(inputs.target, 'wsl2-')
+        shell: powershell
+        run: ./editions/tests/test_wsl_image.ps1 -ArtifactDirectory test-image -ReportPath windows-validation.json
+      - name: Attach independent Windows acceptance to the verified release
+        if: startsWith(inputs.target, 'wsl2-')
+        shell: powershell
+        run: |
+          python .github/scripts/edition_release.py accept-windows --target $env:EDITION_TARGET --fingerprint $env:EDITION_FINGERPRINT --source-sha $env:EDITION_SOURCE_SHA --destination edition-assets --receipt windows-validation.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: startsWith(inputs.target, 'wsl2-')
+        with:
+          name: accepted-${{ inputs.target }}
+          path: edition-assets/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && startsWith(inputs.target, 'wsl2-')
+        with:
+          name: windows-${{ inputs.target }}-diagnostic
+          path: windows-validation.json
+          retention-days: 30
+  publish:
+    needs: [build, windows]
+    if: always() && needs.build.result == 'success' && (needs.windows.result == 'success' || (needs.windows.result == 'skipped' && !startsWith(inputs.target, 'wsl2-')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    concurrency:
+      group: edition-publish-${{ inputs.target }}-${{ inputs.fingerprint }}
+      cancel-in-progress: false
+    env:
+      EDITION_TARGET: ${{ inputs.target }}
+      EDITION_FINGERPRINT: ${{ inputs.fingerprint }}
+      EDITION_SOURCE_SHA: ${{ inputs.source_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require trusted main source
+        run: git merge-base --is-ancestor "$EDITION_SOURCE_SHA" origin/main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ startsWith(inputs.target, 'wsl2-') && format('accepted-{0}', inputs.target) || format('edition-{0}', inputs.target) }}
+          path: edition-assets
+      - name: Publish only complete and accepted edition assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/edition_release.py publish --target "$EDITION_TARGET" \
+            --fingerprint "$EDITION_FINGERPRINT" --source-sha "$EDITION_SOURCE_SHA" --destination edition-assets

@@ -17,3 +17,12 @@ jobs:
         run: sudo python3 tests/integration/container_runtime.py
       - name: Test Rust Store
         run: cargo test --locked --manifest-path ai-tools/Cargo.toml
+      - name: Test edition account terminal harness
+        run: python3 -m unittest discover -s editions/tests -p 'test_*.py' -v
+  edition-powershell:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Test WSL import installer arguments and recovery
+        shell: powershell
+        run: ./editions/tests/test_wsl_installer.ps1

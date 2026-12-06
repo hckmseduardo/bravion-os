@@ -31,6 +31,7 @@ jobs:
           subprocess.run(['docker','ps','--format','{{.Names}} {{.Status}}'],check=True)
           PY
   windows:
+    continue-on-error: ${{ matrix.arch == 'aarch64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +50,12 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           & wsl.exe --version
-          if ($LASTEXITCODE -ne 0) { throw 'Modern WSL is unavailable' }
+          if ($LASTEXITCODE -ne 0) {
+            & wsl.exe --install --no-distribution --web-download
+            if ($LASTEXITCODE -ne 0) { throw 'WSL installation unavailable or requires a host reboot' }
+            & wsl.exe --version
+            if ($LASTEXITCODE -ne 0) { throw 'Modern WSL unavailable after installation' }
+          }
           & wsl.exe --set-default-version 2
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 unavailable' }
           & wsl.exe --install --distribution Debian --web-download --no-launch

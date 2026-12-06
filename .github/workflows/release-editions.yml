@@ -1,0 +1,45 @@
+name: Release Parallels, Docker and WSL editions
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        default: all
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        default: all
+        options: [all, parallels-arm64, docker-amd64, docker-arm64, wsl2-amd64]
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      changed: ${{ steps.plan.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDITION_TARGET: ${{ inputs.target || 'all' }}
+        run: python3 .github/scripts/edition_release.py plan --target "$EDITION_TARGET"
+  release:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/release-edition.yml
+    with:
+      target: ${{ matrix.target }}
+      fingerprint: ${{ matrix.fingerprint }}
+      source_sha: ${{ matrix.source_sha }}
