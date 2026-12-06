@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """Bravion's public build entry point. Requires Docker; never flashes a drive."""
 from pathlib import Path
-import argparse,json,os,shlex,shutil,subprocess,sys
+import argparse,json,os,shlex,shutil,subprocess,sys,signal,uuid
 ROOT=Path(__file__).resolve().parent
 PLATFORMS={'pi4-arm64':'linux/arm64','parallels-arm64':'linux/arm64','amd64':'linux/amd64','docker-arm64':'linux/arm64','docker-amd64':'linux/amd64'}
+def stop_owned_builder(name,invocation):
+ try:
+  owner=subprocess.run(['docker','inspect','--format','{{ index .Config.Labels "io.bravion.invocation" }}',name],capture_output=True,text=True,timeout=10)
+  if owner.returncode==0 and owner.stdout.strip()==invocation:
+   subprocess.run(['docker','stop','--time','5',name],check=True,timeout=15)
+ except (OSError,subprocess.SubprocessError) as error:
+  print('Builder cleanup failed: '+str(error),file=sys.stderr)
+def terminate(signum,frame):raise SystemExit(128+signum)
 def main():
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
  b=sub.add_parser('build');b.add_argument('--target',choices=PLATFORMS,required=True);b.add_argument('--storage',type=Path,required=True);b.add_argument('--jobs',type=int,default=1);b.add_argument('--tools-iso',type=Path);b.add_argument('--source-cache',type=Path,help='Shared checksum-verified source cache across builds');b.add_argument('--dry-run',action='store_true')
@@ -22,8 +30,13 @@ def main():
   if candidate.is_file():iso=candidate
  if a.target=='parallels-arm64' and (iso is None or not iso.is_file()):p.error('Parallels target requires the official ARM64 Tools ISO: use --tools-iso, or build on a Mac with Parallels installed.')
  image='bravion-builder-'+a.target
+ invocation=uuid.uuid4().hex;name='bravion-'+a.target
  commands=[['docker','build','--platform',PLATFORMS[a.target],'-t',image,'-f',str(ROOT/'build/Dockerfile'),str(ROOT)]]
- command=['docker','run','--rm','--privileged','--platform',PLATFORMS[a.target],'--name','bravion-'+a.target,'--mount',f'type=bind,src={storage},dst=/storage','--mount',f'type=bind,src={storage}/logs,dst=/workspace/logs','-e',f'BRAVION_JOBS={a.jobs}','-e','BRAVION_VERSION='+((ROOT/'VERSION').read_text().strip())]
+ command=['docker','run','--rm','--init','--privileged','--platform',PLATFORMS[a.target],'--name',name,
+  '--label','io.bravion.invocation='+invocation,'--label','io.bravion.target='+a.target,
+  '--label','io.bravion.run='+os.environ.get('GITHUB_RUN_ID','local'),
+  '--label','io.bravion.attempt='+os.environ.get('GITHUB_RUN_ATTEMPT','local'),
+  '--mount',f'type=bind,src={storage},dst=/storage','--mount',f'type=bind,src={storage}/logs,dst=/workspace/logs','-e',f'BRAVION_JOBS={a.jobs}','-e','BRAVION_VERSION='+((ROOT/'VERSION').read_text().strip())]
  if a.source_cache:
   cache=a.source_cache.expanduser().resolve()
   if cache in {Path('/'),ROOT,storage} or cache in storage.parents or storage in cache.parents:p.error('Choose a dedicated source cache outside the build storage')
@@ -39,8 +52,14 @@ def main():
  storage.mkdir(parents=True,exist_ok=True)
  if not (storage/'build.ext4').exists() and shutil.disk_usage(storage).free<80*1024**3:p.error('At least 80 GiB free storage is required for a fresh build')
  (storage/'logs').mkdir(exist_ok=True);(storage/'outputs').mkdir(exist_ok=True);(storage/'status').mkdir(exist_ok=True)
- for command in commands:subprocess.run(command,check=True)
+ previous=signal.signal(signal.SIGTERM,terminate)
+ try:
+  for command in commands:subprocess.run(command,check=True)
+ finally:
+  stop_owned_builder(name,invocation)
+  signal.signal(signal.SIGTERM,previous)
  return 0
 if __name__=='__main__':
  try:raise SystemExit(main())
  except subprocess.CalledProcessError as e:raise SystemExit(e.returncode)
+ except KeyboardInterrupt:raise SystemExit(130)
