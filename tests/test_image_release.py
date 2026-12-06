@@ -92,6 +92,15 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotEqual(current, previous)
             previous = current
 
+    def test_resume_workflow_does_not_change_the_verified_payload_identity(self):
+        workflow = self.repo / '.github/workflows/resume-image.yml'
+        workflow.parent.mkdir(parents=True, exist_ok=True)
+        workflow.write_text('name: Resume one verified image\n')
+        self.commit()
+        self.assertEqual(m.fingerprint(self.repo), self.digest)
+        result = m.plan(self.repo, 'pi4-arm64', 'owner/repo', lambda *_: self.release())
+        self.assertEqual(result, {'include': []})
+
     def test_missing_and_draft_releases_are_retried(self):
         for release in [None, self.release(draft=True)]:
             result = m.plan(self.repo, 'pi4-arm64', 'owner/repo', lambda *_: release)
