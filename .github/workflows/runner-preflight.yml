@@ -26,9 +26,14 @@ on:
         description: Compile pinned NASM and dav1d in a temporary overlay of inspect_build (AMD64)
         type: boolean
         default: false
+      stop_cancelled_run:
+        description: Stop only the retained builder of this cancelled run, matching inspect_build
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   preflight:
@@ -60,6 +65,42 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Stop a verified cancelled build while preserving its storage
+        if: github.event_name == 'workflow_dispatch' && inputs.stop_cancelled_run != ''
+        env:
+          CANCELLED_RUN: ${{ inputs.stop_cancelled_run }}
+          CANCELLED_FINGERPRINT: ${{ inputs.inspect_build }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, re, subprocess, urllib.request
+          from pathlib import Path
+          run, fingerprint, target = os.environ['CANCELLED_RUN'], os.environ['CANCELLED_FINGERPRINT'], os.environ['IMAGE_TARGET']
+          assert re.fullmatch(r'[0-9]+', run) and re.fullmatch(r'[0-9a-f]{64}', fingerprint)
+          base = os.environ['GITHUB_API_URL'] + '/repos/' + os.environ['GITHUB_REPOSITORY']
+          def api(path):
+              request = urllib.request.Request(base + path, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+          execution = api('/actions/runs/' + run)
+          assert execution['status'] == 'completed' and execution['conclusion'] == 'cancelled', 'Run is not cancelled'
+          jobs = api('/actions/runs/' + run + '/jobs?per_page=100')['jobs']
+          assert any(j['name'].startswith(f'release ({target}, {fingerprint}, ') and j['name'].endswith('/ build') and j['conclusion'] == 'cancelled' for j in jobs), 'Cancelled job does not match target/storage'
+          name = 'bravion-' + target
+          result = subprocess.run(['docker', 'inspect', name], capture_output=True, text=True)
+          if result.returncode:
+              print('No retained build container; storage left unchanged')
+          else:
+              info = json.loads(result.stdout)[0]
+              instant = lambda value: datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+              assert instant(execution['created_at']) <= instant(info['State']['StartedAt']) <= instant(execution['updated_at']), 'Container was not started during the cancelled run'
+              assert (info['Config'].get('Labels') or {}).get('io.bravion.run', run) == run, 'Container belongs to another workflow run'
+              expected = str(Path(os.environ['IMAGE_STORAGE_ROOT']).resolve() / f'nightly-{target}-{fingerprint}')
+              assert any(m['Destination'] == '/storage' and m['Type'] == 'bind' and m['Source'] == expected for m in info['Mounts']), 'Container belongs to another storage directory'
+              assert info['Config']['Cmd'] == ['bash', '/workspace/scripts/container-build.sh', target], 'Unexpected container command'
+              subprocess.run(['docker', 'stop', '--time', '30', info['Id']], check=True, timeout=45)
+              print('PASS: cancelled builder stopped; persistent volumes/checkpoints preserved')
+          PY
       - name: Check native host, tools, and build storage
         shell: bash
         run: |
@@ -130,7 +171,7 @@ jobs:
           FROM debian@sha256:268fb24c39bca92d326dd83ea3abebe4a3f7751c804ffef23bb6d857dd343ff8
           RUN apt-get update && apt-get install -y --no-install-recommends e2fsprogs util-linux
           DOCKERFILE
-          docker run --rm --interactive --privileged --network none \
+          docker run --rm --init --interactive --privileged --network none \
             --platform "$IMAGE_PLATFORM" \
             --env EXPECTED_ARCHITECTURE \
             --mount "type=bind,src=$probe,dst=/probe" "$image" bash -seu <<'CONTAINER'
@@ -153,7 +194,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./bravion check
       - name: Inspect retained build logs without changing checkpoints
-        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != '' && !inputs.test_source_downloads
+        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != '' && !inputs.test_source_downloads && inputs.stop_cancelled_run == ''
         env:
           INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
           INSPECT_SOURCES_ONLY: ${{ inputs.inspect_sources_only }}

@@ -70,6 +70,15 @@ jobs:
           compression-level: 0
           retention-days: 7
           overwrite: true
+      - name: Stop this run's builder after cancellation or failure
+        if: always()
+        shell: bash
+        run: |
+          mapfile -t containers < <(docker ps -aq \
+            --filter "label=io.bravion.run=$GITHUB_RUN_ID" \
+            --filter "label=io.bravion.attempt=$GITHUB_RUN_ATTEMPT" \
+            --filter "label=io.bravion.target=$IMAGE_TARGET")
+          if (( ${#containers[@]} )); then docker stop --time 5 "${containers[@]}"; fi
 
   publish:
     needs: build
