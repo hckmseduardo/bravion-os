@@ -1,15 +1,18 @@
 import errno
 import importlib.util
+import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 
 spec=importlib.util.spec_from_file_location('guest_pipeline',Path(__file__).parents[1]/'build/pipeline.py')
 pipeline=importlib.util.module_from_spec(spec);spec.loader.exec_module(pipeline)
 
+@unittest.skipUnless(sys.platform=='linux' and hasattr(os,'pidfd_open') and hasattr(signal,'pidfd_send_signal'),'Guest cleanup uses Linux PID handles; native image workers exercise it')
 class GuestProcessTests(unittest.TestCase):
  def test_busy_guest_executables_are_released_and_unrelated_processes_survive(self):
   with tempfile.TemporaryDirectory() as directory:
