@@ -63,6 +63,14 @@ jobs:
               print('CURRENT SOURCE DIGEST',pipeline.source_digest(Path('/audit')))
               print('MISMATCHED STAGES',{k:[before.get(k),after.get(k)] for k in before.keys()|after.keys() if before.get(k)!=after.get(k)})
               print('VERIFY CHECKPOINT',(root/'verify-artifacts.done').is_file())
+              desktop=Path('/origin/desktop-lfs')
+              accounts={row[0]:row for line in (desktop/'etc/passwd').read_text().splitlines() if (row:=line.split(':'))}
+              for line in (desktop/'etc/shadow').read_text().splitlines():
+                  row=line.split(':');value=row[1]
+                  if value in {'!','!!','*','!*'}:continue
+                  kind='empty' if not value else 'lock-markers-only' if set(value)<={'!','*'} else 'hash-or-other-data'
+                  account=accounts.get(row[0],['','','unknown','','','','unknown'])
+                  print('NONSTANDARD ACCOUNT LOCK',dict(name=row[0],uid=account[2],shell=account[-1],kind=kind,locked=value.startswith(('!','*'))))
           finally:
               subprocess.run(['umount','/origin'],check=True)
           '''
