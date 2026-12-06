@@ -37,53 +37,76 @@ def load_module(path, name):
 def verified_payloads(repo, root, target, pipeline, release):
     """Prove identical stage inputs and plans across controller-only updates.
 
-    The release fingerprint covers both targets. Either immutable target tag
-    can identify a source revision, including a build that failed before tagging.
+    The release fingerprint covers both targets. Immutable tags and recent
+    main history identify revisions, including attempts that never published.
+    A reused directory keeps its original name when its controller is updated.
     The normal Runner still independently checks every started-stage receipt.
     """
+    candidates = {path.name.rsplit('-',1)[-1] for path in root.glob(f'nightly-{target}-*')
+                  if not path.is_symlink() and re.fullmatch(f'nightly-{re.escape(target)}-[0-9a-f]{{64}}',path.name)}
+    if not candidates:
+        return {}
     fingerprints = load_module(repo/'build/fingerprints.py', 'storage_stage_inputs')
     current_inputs = system_inputs(repo)
     current_stages = fingerprints.stage_fingerprints(repo, target)
     current_plan = pipeline.plan(target)
-    proofs, snapshots = {}, {}
-    for path in root.glob(f'nightly-{target}-*'):
-        previous = path.name.rsplit('-', 1)[-1]
-        if not re.fullmatch('[0-9a-f]{64}', previous) or previous in proofs:
+    sources, invalid, snapshots = {}, set(), {}
+    tags = subprocess.check_output(['git','-C',str(repo),'for-each-ref','--format=%(refname:strip=2)','refs/tags/nightly-*']).decode().splitlines()
+    for tag in tags:
+        match = re.fullmatch('nightly-(?:amd64|pi4-arm64)-([0-9a-f]{64})',tag)
+        if not match:
             continue
-        payloads = set()
-        for namespace in ('amd64', 'pi4-arm64'):
-            try:
-                source = subprocess.check_output(['git','-C',str(repo),'rev-parse','--verify',f'refs/tags/nightly-{namespace}-{previous}^{{commit}}'],stderr=subprocess.DEVNULL).decode().strip()
-                subprocess.run(['git','-C',str(repo),'merge-base','--is-ancestor',source,'origin/main'],check=True,stderr=subprocess.DEVNULL)
-            except subprocess.CalledProcessError:
-                continue
-            if release.fingerprint(repo, source) != previous or system_inputs(repo, source) != current_inputs:
-                continue
-            if source not in snapshots:
-                with tempfile.TemporaryDirectory(prefix='bravion-input-proof-') as directory:
-                    temporary = Path(directory);snapshot = temporary/'source';snapshot.mkdir()
-                    archive = temporary/'source.tar'
-                    with archive.open('wb') as output:
-                        subprocess.run(['git','-C',str(repo),'archive','--format=tar',source],stdout=output,check=True)
-                    subprocess.run(['tar','--extract','--no-same-owner','--file',str(archive),'--directory',str(snapshot)],check=True)
-                    # Git stores executable bits, not a checkout's complete mode.
-                    # Reconstruct with the current checkout modes, then require
-                    # the complete historical digest to match the worker receipt.
-                    # A changed mode therefore cannot authorize an old filesystem.
-                    for historical_file in snapshot.rglob('*'):
-                        current_file = repo/historical_file.relative_to(snapshot)
-                        if (historical_file.is_file() and not historical_file.is_symlink()
-                                and current_file.is_file() and not current_file.is_symlink()):
-                            historical_file.chmod(stat.S_IMODE(current_file.stat().st_mode))
-                    historical = load_module(snapshot/'build/pipeline.py', 'storage_historical_pipeline')
-                    same = (historical.plan(target) == current_plan and
-                            fingerprints.stage_fingerprints(snapshot, target) == current_stages)
-                    snapshots[source] = historical.source_digest(snapshot) if same else None
-            if snapshots[source] is not None:
-                payloads.add(snapshots[source])
-        if payloads:
-            proofs[previous] = payloads
-    return proofs
+        previous = match[1]
+        try:
+            source = subprocess.check_output(['git','-C',str(repo),'rev-parse','--verify',f'refs/tags/{tag}^{{commit}}'],stderr=subprocess.DEVNULL).decode().strip()
+            subprocess.run(['git','-C',str(repo),'merge-base','--is-ancestor',source,'origin/main'],check=True,stderr=subprocess.DEVNULL)
+        except subprocess.CalledProcessError:
+            invalid.add(previous)
+            continue
+        if release.fingerprint(repo, source) != previous:
+            invalid.add(previous)
+            continue
+        sources[source] = previous
+    # Failed controller revisions have no release tag. Their immutable main
+    # commits still prove their complete inputs; never trust an arbitrary SHA.
+    history = subprocess.check_output(['git','-C',str(repo),'rev-list','--max-count=128','origin/main']).decode().splitlines()
+    for source in history:
+        if source not in sources:
+            sources[source] = release.fingerprint(repo, source)
+    anchors, payloads = set(), {pipeline.source_digest(repo)}
+    for source, previous in sources.items():
+        if system_inputs(repo, source) != current_inputs:
+            continue
+        tree = subprocess.check_output(['git','-C',str(repo),'rev-parse',source+'^{tree}']).decode().strip()
+        if tree not in snapshots:
+            with tempfile.TemporaryDirectory(prefix='bravion-input-proof-') as directory:
+                temporary = Path(directory);snapshot = temporary/'source';snapshot.mkdir()
+                archive = temporary/'source.tar'
+                with archive.open('wb') as output:
+                    subprocess.run(['git','-C',str(repo),'archive','--format=tar',source],stdout=output,check=True)
+                subprocess.run(['tar','--extract','--no-same-owner','--file',str(archive),'--directory',str(snapshot)],check=True)
+                # Git stores executable bits, not a checkout's complete mode.
+                # Reconstruct with the current checkout modes, then require
+                # the complete historical digest to match the worker receipt.
+                # A changed mode therefore cannot authorize an old filesystem.
+                for historical_file in snapshot.rglob('*'):
+                    current_file = repo/historical_file.relative_to(snapshot)
+                    if (historical_file.is_file() and not historical_file.is_symlink()
+                            and current_file.is_file() and not current_file.is_symlink()):
+                        historical_file.chmod(stat.S_IMODE(current_file.stat().st_mode))
+                historical = load_module(snapshot/'build/pipeline.py', 'storage_historical_pipeline')
+                try:
+                    historical_plan = historical.plan(target)
+                except (ValueError, AttributeError):
+                    historical_plan = None
+                same = (historical_plan == current_plan and
+                        fingerprints.stage_fingerprints(snapshot, target) == current_stages)
+                snapshots[tree] = historical.source_digest(snapshot) if same else None
+        if snapshots[tree] is not None:
+            payloads.add(snapshots[tree])
+            if previous in candidates and previous not in invalid:
+                anchors.add(previous)
+    return {anchor:set(payloads) for anchor in anchors}
 
 
 def choose_storage(root, target, payload, fingerprint, stages, verified_releases=None):
@@ -139,6 +162,9 @@ def main():
     release_spec = importlib.util.spec_from_file_location('release_contract', Path(__file__).with_name('image_release.py'))
     release = importlib.util.module_from_spec(release_spec)
     release_spec.loader.exec_module(release)
+    source = release.git(repo, 'rev-parse', 'HEAD').decode().strip()
+    release.verify_source(repo, args.fingerprint, source)
+    subprocess.run(['git','-C',str(repo),'merge-base','--is-ancestor',source,'origin/main'],check=True)
     verified = verified_payloads(repo, root, args.target, pipeline, release)
     selected = choose_storage(root, args.target, pipeline.source_digest(repo), args.fingerprint,
                               [name for name, _ in pipeline.plan(args.target)], verified)

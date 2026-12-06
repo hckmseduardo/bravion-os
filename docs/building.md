@@ -128,10 +128,13 @@ into the default branch, it can also be started from Actions → Daily image rel
   release. A first run, missing release or failed build is retried. There is no
   timestamp cutoff that could lose changes during a failed or delayed run.
 - Changed material OS stage inputs use new storage. Controller or release-tooling
-  changes can reuse an existing directory only when a trusted main-source tag
+  changes can reuse an existing directory only when a trusted main source
   proves that all other tracked system inputs, the complete stage plan and every
-  stage input fingerprint are identical. Either target's tag can verify the shared
-  input revision. The normal compiler guards independently validate all started
+  stage input fingerprint are identical. Either target's immutable tag or a
+  verified revision in the most recent 128 main-history commits can establish
+  the input revision. A reused directory keeps its original name; later attempts
+  also verify its updated controller digest against these trusted revisions.
+  Conflicting source tags block reuse. The normal compiler guards independently validate all started
   stages; no checkpoint is reset. Retrying identical inputs resumes their
   checkpoints. Before branding strips debug sections, the controller stops only
   leftover processes executing inside the two build guest roots, using stable
