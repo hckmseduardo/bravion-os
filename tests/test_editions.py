@@ -114,7 +114,7 @@ class EditionTests(unittest.TestCase):
     def test_unchanged_published_editions_skip_and_failed_editions_retry(self):
         target='docker-amd64'
         release=dict(draft=False,body=m.marker(target,self.digest),assets=[{'name':n} for n in
-                     ['SHA256SUMS','release-manifest.json',target+'-validation.json','archive.tar.gz']])
+                     ['SHA256SUMS','release-manifest.json',target+'-validation.json','bravion-os-test-docker-amd64.tar.gz']])
         with patch.object(m.base,'release_for',return_value=release),patch.object(m.base,'tag_for',return_value=None):
             self.assertEqual(m.plan(self.repo,target,'owner/repo'),{'include':[]})
         with patch.object(m.base,'release_for',return_value=None),patch.object(m.base,'tag_for',return_value=None):

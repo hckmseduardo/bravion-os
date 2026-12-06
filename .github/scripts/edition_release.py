@@ -50,9 +50,11 @@ def artifact(target, version):
 
 def published(release, target, digest):
     names = {a['name'] for a in (release or {}).get('assets', [])}
+    suffix = ('-Parallels-arm64.pvm.zip' if target == 'parallels-arm64'
+              else '-' + target + ('.tar.gz' if target.startswith('docker-') else '.wsl'))
     return bool(release and not release.get('draft') and marker(target, digest) in (release.get('body') or '')
                 and {'SHA256SUMS', 'release-manifest.json', target + '-validation.json'} <= names
-                and any(n.endswith(('.pvm.zip', '.tar.gz', '.wsl')) or '.part-' in n for n in names)
+                and any(n.endswith(suffix) or suffix + '.part-' in n for n in names)
                 and (not target.startswith('wsl2-') or 'windows-validation.json' in names))
 
 
