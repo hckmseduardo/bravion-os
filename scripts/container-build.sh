@@ -18,7 +18,15 @@ mkdir -p /build /outputs /status
 mount --bind /storage/outputs /outputs
 mount --bind /storage/status /status
 mount -o loop "$file" /build
-cleanup(){ sync; umount -R /build || true; umount /outputs || true; umount /status || true; }
+cleanup(){
+ sync
+ # Return blocks already freed by the filesystem to the sparse backing file.
+ # Allocated files and build checkpoints remain intact.
+ fstrim --verbose /build || echo 'NOTE: filesystem-free block reclamation unavailable' >&2
+ umount -R /build || true
+ umount /outputs || true
+ umount /status || true
+}
 trap cleanup EXIT
 export BRAVION_STATUS=/status/status.json
 python3 /workspace/build/pipeline.py "$1"
