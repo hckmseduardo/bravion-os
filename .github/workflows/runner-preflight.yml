@@ -30,6 +30,10 @@ on:
         description: Stop only the retained builder of this cancelled run, matching inspect_build
         type: string
         default: ''
+      reclaim_free_blocks:
+        description: Reclaim only filesystem-free blocks in inactive inspect_build, verifying checkpoint hashes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -101,6 +105,32 @@ jobs:
               subprocess.run(['docker', 'stop', '--time', '30', info['Id']], check=True, timeout=45)
               print('PASS: cancelled builder stopped; persistent volumes/checkpoints preserved')
           PY
+      - name: Reclaim unused sparse-file blocks without deleting build files
+        if: github.event_name == 'workflow_dispatch' && inputs.reclaim_free_blocks && inputs.inspect_build != ''
+        env:
+          INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INSPECT_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]
+          storage="$IMAGE_STORAGE_ROOT/nightly-$IMAGE_TARGET-$INSPECT_FINGERPRINT"
+          [[ -d "$storage" && ! -L "$storage" && -f "$storage/build.ext4" && ! -L "$storage/build.ext4" ]]
+          docker run --rm --init --interactive --privileged --network none \
+            --mount "type=bind,src=$storage,dst=/storage" \
+            "bravion-builder-$IMAGE_TARGET" bash -seu <<'CONTAINER'
+          exec 9</storage/build.lock
+          flock -xn 9
+          mkdir /trim
+          mount -t ext4 -o loop /storage/build.ext4 /trim
+          trap 'sync; umount /trim' EXIT
+          test -d /trim/pipeline-state
+          for state in pipeline-state done lfs/build-done; do
+            if [[ -d "/trim/$state" ]]; then find "/trim/$state" -type f -print0; fi
+          done | sort -z | xargs -0 -r sha256sum > /tmp/checkpoint-hashes
+          fstrim --verbose /trim
+          sha256sum --check --status /tmp/checkpoint-hashes
+          printf 'PASS: filesystem-free blocks reclaimed; checkpoint hashes unchanged\n'
+          CONTAINER
       - name: Check native host, tools, and build storage
         shell: bash
         run: |
@@ -194,7 +224,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./bravion check
       - name: Inspect retained build logs without changing checkpoints
-        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != '' && !inputs.test_source_downloads && inputs.stop_cancelled_run == ''
+        if: github.event_name == 'workflow_dispatch' && inputs.inspect_build != '' && !inputs.test_source_downloads && inputs.stop_cancelled_run == '' && !inputs.reclaim_free_blocks
         env:
           INSPECT_FINGERPRINT: ${{ inputs.inspect_build }}
           INSPECT_SOURCES_ONLY: ${{ inputs.inspect_sources_only }}
