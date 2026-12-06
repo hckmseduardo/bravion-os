@@ -9,6 +9,7 @@ import re
 import sys
 import subprocess
 import tempfile
+import stat
 
 
 def system_inputs(repo, revision='HEAD'):
@@ -65,6 +66,15 @@ def verified_payloads(repo, root, target, pipeline, release):
                     with archive.open('wb') as output:
                         subprocess.run(['git','-C',str(repo),'archive','--format=tar',source],stdout=output,check=True)
                     subprocess.run(['tar','--extract','--no-same-owner','--file',str(archive),'--directory',str(snapshot)],check=True)
+                    # Git stores executable bits, not a checkout's complete mode.
+                    # Reconstruct with the current checkout modes, then require
+                    # the complete historical digest to match the worker receipt.
+                    # A changed mode therefore cannot authorize an old filesystem.
+                    for historical_file in snapshot.rglob('*'):
+                        current_file = repo/historical_file.relative_to(snapshot)
+                        if (historical_file.is_file() and not historical_file.is_symlink()
+                                and current_file.is_file() and not current_file.is_symlink()):
+                            historical_file.chmod(stat.S_IMODE(current_file.stat().st_mode))
                     historical = load_module(snapshot/'build/pipeline.py', 'storage_historical_pipeline')
                     same = (historical.plan(target) == current_plan and
                             fingerprints.stage_fingerprints(snapshot, target) == current_stages)
@@ -118,6 +128,7 @@ def main():
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--target', required=True)
     parser.add_argument('--fingerprint', required=True)
+    parser.add_argument('--existing-only', action='store_true', help='Fail instead of starting a fresh recovery build')
     args = parser.parse_args()
     repo, root = args.repo.resolve(), args.root.resolve()
     if root == Path('/') or root == repo or repo in root.parents or any(c in str(root) for c in '\r\n'):
@@ -131,6 +142,8 @@ def main():
     verified = verified_payloads(repo, root, args.target, pipeline, release)
     selected = choose_storage(root, args.target, pipeline.source_digest(repo), args.fingerprint,
                               [name for name, _ in pipeline.plan(args.target)], verified)
+    if args.existing_only and not (selected/'build.ext4').is_file():
+        raise ValueError('No independently verified existing storage matches; refusing a fresh recovery build')
     print('Selected verified-stage-input build storage: ' + selected.name, file=sys.stderr)
     with open(os.environ['GITHUB_ENV'], 'a') as output:
         output.write('IMAGE_BUILD_STORAGE=' + str(selected) + '\n')

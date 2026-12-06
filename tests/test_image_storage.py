@@ -1,4 +1,4 @@
-import importlib.util,json,pathlib,shutil,subprocess,tempfile,unittest
+import importlib.util,json,os,pathlib,shutil,subprocess,sys,tempfile,unittest
 R=pathlib.Path(__file__).parents[1]
 spec=importlib.util.spec_from_file_location('image_storage',R/'.github/scripts/image_storage.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -109,3 +109,24 @@ class SnapshotProofTests(unittest.TestCase):
    commit();git('tag','-f','nightly-pi4-arm64-'+digest)
    pipeline=m.load_module(repo/'build/pipeline.py','fixture_current_pipeline')
    self.assertEqual(m.verified_payloads(repo,storage,'amd64',pipeline,release),{})
+ def test_untracked_permission_change_cannot_match_the_old_payload_receipt(self):
+  with tempfile.TemporaryDirectory() as d:
+   repo,storage,candidate,digest,payload,release,git,commit=self.setup_repo(pathlib.Path(d))
+   with (repo/'build/pipeline.py').open('a') as f:f.write('\n# controller fix\n')
+   commit();(repo/'bravion').chmod(0o600)
+   pipeline=m.load_module(repo/'build/pipeline.py','fixture_current_pipeline')
+   proofs=m.verified_payloads(repo,storage,'amd64',pipeline,release)
+   self.assertNotIn(payload,proofs.get(digest,set()))
+   chosen=m.choose_storage(storage,'amd64',pipeline.source_digest(repo),release.fingerprint(repo),[n for n,_ in pipeline.plan('amd64')],proofs)
+   self.assertNotEqual(chosen,candidate)
+ def test_recovery_cli_refuses_fresh_storage_when_no_existing_inputs_match(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=pathlib.Path(d)
+   repo,storage,candidate,_,_,release,git,commit=self.setup_repo(root)
+   (repo/'unknown-system-input').write_text('changed\n');commit()
+   environment=root/'github-env'
+   result=subprocess.run([sys.executable,str(R/'.github/scripts/image_storage.py'),'--repo',str(repo),'--root',str(storage),'--target','amd64','--fingerprint',release.fingerprint(repo),'--existing-only'],env={**os.environ,'GITHUB_ENV':str(environment)},capture_output=True,text=True)
+   self.assertNotEqual(result.returncode,0)
+   self.assertIn('refusing a fresh recovery build',result.stderr)
+   self.assertFalse(environment.exists())
+   self.assertEqual(list(storage.iterdir()),[candidate])

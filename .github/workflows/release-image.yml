@@ -12,6 +12,9 @@ on:
       source_sha:
         type: string
         required: true
+      existing_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,10 +50,14 @@ jobs:
           persist-credentials: false
           path: workflow-tools
       - name: Select storage for the exact system-source payload
+        env:
+          IMAGE_EXISTING_ONLY: ${{ inputs.existing_only }}
         run: |
+          extra=()
+          if [[ "$IMAGE_EXISTING_ONLY" == true ]]; then extra+=(--existing-only); fi
           python3 "$GITHUB_WORKSPACE/workflow-tools/.github/scripts/image_storage.py" \
             --repo "$GITHUB_WORKSPACE/source" --root "$IMAGE_STORAGE_ROOT" \
-            --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT"
+            --target "$IMAGE_TARGET" --fingerprint "$IMAGE_FINGERPRINT" "${extra[@]}"
       - name: Check source and worker prerequisites
         shell: bash
         run: |
