@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checkpointed source-to-image build, executed inside the isolated builder."""
 from pathlib import Path
-import argparse, datetime, hashlib, json, os, subprocess, stat
+import argparse, datetime, hashlib, json, os, subprocess, stat, select, signal, time
 TARGETS={'pi4-arm64':'aarch64','parallels-arm64':'aarch64','amd64':'x86_64','docker-arm64':'aarch64','docker-amd64':'x86_64'}
 STEPS=('sources','lfs','blfs','kernel','desktop','runtimes','desktop-packages','cosmic','configuration','branding','package','compress','verify-artifacts')
 CONTAINER_STEPS=('sources','lfs','container-tools','container-configuration','container-package')
@@ -37,6 +37,44 @@ def pending_lfs_update_allowed(state,old,new):
   return True
  except (KeyError,TypeError):return False
 
+def quiesce_guest_processes(roots=(Path('/build/lfs'),Path('/build/desktop-lfs')),timeout=5):
+ """Stop build daemons before stripping executables, inside this builder's PID namespace."""
+ roots=tuple(Path(root).resolve() for root in roots)
+ if not roots or Path('/') in roots:raise ValueError('Dedicated guest roots are required')
+ def guest(pid):
+  executable=(Path('/proc')/str(pid)/'exe').resolve(strict=True)
+  return any(root in executable.parents for root in roots)
+ def remaining(handles):
+  pending=set(handles);poll=select.poll()
+  for handle in pending:poll.register(handle,select.POLLIN)
+  deadline=time.monotonic()+timeout
+  while pending and time.monotonic()<deadline:
+   for handle,_ in poll.poll(max(1,int((deadline-time.monotonic())*1000))):
+    pending.discard(handle);poll.unregister(handle)
+  return pending
+ handles=[]
+ try:
+  for entry in Path('/proc').iterdir():
+   if not entry.name.isdecimal():continue
+   handle=None
+   try:
+    if not guest(entry.name):continue
+    handle=os.pidfd_open(int(entry.name))
+    # Recheck after acquiring the handle; PID reuse must not target another process.
+    if not guest(entry.name):os.close(handle);handle=None;continue
+    handles.append(handle);handle=None
+    signal.pidfd_send_signal(handles[-1],signal.SIGTERM)
+   except (FileNotFoundError,ProcessLookupError,PermissionError):
+    if handle is not None:os.close(handle)
+  pending=remaining(handles)
+  for handle in pending:
+   try:signal.pidfd_send_signal(handle,signal.SIGKILL)
+   except ProcessLookupError:pass
+  if remaining(pending):raise RuntimeError('Guest build processes did not exit before branding')
+  print('Stopped',len(handles),'leftover guest build processes before branding',flush=True)
+ finally:
+  for handle in handles:os.close(handle)
+
 class Runner:
  def __init__(self,state,target,source,fingerprints=None,lfs_plan=None):
   if target not in TARGETS:raise ValueError('Unknown image target')
@@ -68,6 +106,7 @@ class Runner:
   now=lambda:datetime.datetime.now(datetime.timezone.utc).isoformat()
   status=self.state/'status.json';atomic_json(status,dict(self.identity,stage=name,state='running',updated_utc=now()))
   print('BUILD',name,flush=True)
+  if name=='branding':quiesce_guest_processes()
   with (self.state/(name+'.log')).open('a') as log:
    if name in {'sources','target-sources'}:
     # Source failures must remain attributable even when other parallel
