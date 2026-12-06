@@ -24,6 +24,8 @@ def main():
   assert re.fullmatch('[0-9a-f]{64}',rec['sha256'])
   assert (ROOT/'desktop'/rec['script']).is_file()
   assert '/' not in rec['archive'] and '/' not in rec['folder'] and '..' not in rec['folder']
+  if 'targets' in rec:
+   assert rec['targets'] and set(rec['targets']) <= {'amd64','pi4-arm64','parallels-arm64'}
  for arch,meta in json.loads((ROOT/'build/runtimes.json').read_text()).items():
   assert arch in {'aarch64','x86_64'}
   for rec in meta['rust']+[meta[k] for k in ['node','just','brave']]:assert rec['url'].startswith('https://') and re.fullmatch('[0-9a-f]{64}',rec['sha256'])

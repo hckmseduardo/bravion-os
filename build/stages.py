@@ -197,7 +197,7 @@ def logged_desktop_recipe(script,log):
   print('FAILED PACKAGE LOG: '+str(log)+'\n'+log.read_text(errors='replace')[-3000:],flush=True)
   raise
 def desktop_package_order(target,packages):
- ordered=list(packages)
+ ordered=[p for p in packages if target in p.get('targets',['amd64','pi4-arm64','parallels-arm64'])]
  if target=='amd64':
   pci=next(p for p in ordered if p['name']=='libpciaccess');ordered.remove(pci)
   ordered.insert(next(i for i,p in enumerate(ordered) if p['name']=='libdrm'),pci)
@@ -208,11 +208,9 @@ def desktop_recipe(target,script):
    script=script.replace('-D'+driver+'=disabled','-D'+driver+'=enabled')
   script=script.replace('-Dvc4=enabled','-Dvc4=disabled')
  return script
-def desktop_packages(target):
- manifest=json.loads((REPO/'desktop/manifest.json').read_text())
- for rec in desktop_package_order(target,manifest['packages']):
+def desktop_package(target,rec):
   marker=ROOT/'desktop-done'/rec['name']
-  if marker.exists():continue
+  if marker.exists():return
   if target=='amd64' and rec['name']=='mesa':pc_shader_tools()
   p=fetch(rec['url'],ROOT/'sources'/rec['archive'],rec['sha256'])
   folder=ROOT/'sources'/rec['folder']
@@ -226,6 +224,9 @@ def desktop_packages(target):
   out=ROOT/'desktop-scripts'/(rec['name']+'.sh');out.write_text(script)
   logged_desktop_recipe(out.name,ROOT/'desktop-logs'/(rec['name']+'.log'))
   marker.touch()
+def desktop_packages(target):
+ manifest=json.loads((REPO/'desktop/manifest.json').read_text())
+ for rec in desktop_package_order(target,manifest['packages']):desktop_package(target,rec)
  # Rebuild the PAM-aware login stack with its original, tested recipe.
  for filename in ['shadow-4.19.3.tar.xz','systemd-259.1.tar.gz']:
   assert (ROOT/'sources'/filename).is_file(),filename
