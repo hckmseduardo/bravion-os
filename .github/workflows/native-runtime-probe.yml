@@ -1,0 +1,46 @@
+name: Read-only native desktop toolchain diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [release]
+    paths: [.github/workflows/native-runtime-probe.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: [self-hosted, Linux, bravion-amd64]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Execute and hash installed runtimes in a read-only native base
+        env:
+          STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+        run: |
+          python3 - <<'PY'
+          import os,subprocess,sys,textwrap
+          from pathlib import Path
+          repo=Path.cwd();sys.path.insert(0,str(repo/'.github/scripts'))
+          import edition_build
+          selected,_=edition_build.select_base(repo,Path(os.environ['STORAGE']),'wsl2-amd64')
+          code='''
+          import glob,hashlib,subprocess
+          from pathlib import Path
+          root=Path('/origin');root.mkdir()
+          subprocess.run(['mount','-o','loop,ro,noload','/base/build.ext4',str(root)],check=True)
+          try:
+              desktop=root/'desktop-lfs'
+              for pattern in ['usr/bin/rustc','usr/bin/cargo','usr/lib/librustc_driver*','usr/lib/libLLVM*']:
+                  for path in desktop.glob(pattern):
+                      if path.is_file():
+                          with path.open('rb') as stream: print('NATIVE_SHA256',str(path.relative_to(desktop)),path.stat().st_size,hashlib.file_digest(stream,'sha256').hexdigest(),flush=True)
+              for tool in ['rustc','cargo','node','npm']:
+                  result=subprocess.run(['chroot',str(desktop),'/usr/bin/'+tool,'--version'],capture_output=True,text=True,timeout=30)
+                  print('NATIVE_RUNTIME',tool,result.returncode,result.stdout,result.stderr,flush=True)
+          finally:
+              subprocess.run(['umount',str(root)],check=True)
+          '''
+          subprocess.run(['docker','run','--rm','--init','--privileged','--network','none','--mount',f'type=bind,src={selected},dst=/base,readonly','bravion-edition-builder-amd64','python3','-c',textwrap.dedent(code)],check=True)
+          PY

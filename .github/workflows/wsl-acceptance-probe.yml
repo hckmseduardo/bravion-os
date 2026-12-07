@@ -1,0 +1,89 @@
+name: Probe existing WSL artifact with current acceptance tools
+on:
+  push:
+    branches: [release]
+    paths: [.github/workflows/wsl-acceptance-probe.yml]
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Trusted main run containing successful native WSL build
+        type: string
+        default: '47719961471'
+      source_sha:
+        description: Exact source of that native package
+        type: string
+        default: '032b543e52e3255168b9a9cc486463e946d6c21c'
+      fingerprint:
+        description: Exact source fingerprint of that native package
+        type: string
+        default: 'd6c8b4df93a6db7169ab7201003799db1f1f0a9437259236304fa720ffdeac1c'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/release' || github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      EDITION_TARGET: wsl2-amd64
+      EDITION_SOURCE_SHA: ${{ inputs.source_sha || '032b543e52e3255168b9a9cc486463e946d6c21c' }}
+      EDITION_FINGERPRINT: ${{ inputs.fingerprint || 'd6c8b4df93a6db7169ab7201003799db1f1f0a9437259236304fa720ffdeac1c' }}
+      PRODUCER_RUN: ${{ inputs.build_run || '47719961471' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authorize the immutable native artifact producer
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json, os, re, subprocess, urllib.request
+          source, digest, run = (os.environ[k] for k in ('EDITION_SOURCE_SHA','EDITION_FINGERPRINT','PRODUCER_RUN'))
+          assert re.fullmatch('[0-9a-f]{40}',source) and re.fullmatch('[0-9a-f]{64}',digest) and re.fullmatch('[0-9]+',run)
+          repo=os.environ['GITHUB_REPOSITORY']
+          def api(path):
+              request=urllib.request.Request(os.environ['GITHUB_API_URL']+'/repos/'+repo+path,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response:return json.load(response)
+          execution=api('/actions/runs/'+run)
+          assert execution['repository']['full_name'].lower()==repo.lower() and execution['head_branch']=='main'
+          assert execution['event'] in {'workflow_dispatch','schedule'}
+          assert execution['path'].split('@')[0] in {'.github/workflows/release-editions.yml','.github/workflows/nightly-images.yml'}
+          subprocess.run(['git','merge-base','--is-ancestor',source,'origin/main'],check=True)
+          prefix=f'release (wsl2-amd64, {digest}, '
+          jobs=api('/actions/runs/'+run+'/jobs?per_page=100')['jobs']
+          assert any(j['conclusion']=='success' and prefix in j['name'] and j['name'].endswith('/ build') for j in jobs)
+          print('PASS: trusted main native WSL producer; diagnostic has no publication permissions')
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: edition-wsl2-amd64
+          run-id: ${{ env.PRODUCER_RUN }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: native-assets
+      - name: Verify source provenance and reassemble the actual package
+        shell: powershell
+        run: |
+          python editions/reassemble.py native-assets test-image
+          if ($LASTEXITCODE -ne 0) { throw 'Native package integrity failed' }
+          $manifest=Get-Content -Raw native-assets/release-manifest.json | ConvertFrom-Json
+          if ($manifest.target -ne $env:EDITION_TARGET -or $manifest.source_sha -ne $env:EDITION_SOURCE_SHA -or $manifest.fingerprint -ne $env:EDITION_FINGERPRINT) { throw 'Native artifact provenance mismatch' }
+      - name: Test actual Windows import and default-user terminal acceptance
+        shell: powershell
+        run: ./editions/tests/test_wsl_image.ps1 -ArtifactDirectory test-image -ReportPath windows-probe.json
+      - name: Diagnose a failed runtime inside only the disposable imported image
+        if: failure()
+        shell: powershell
+        run: |
+          $names=@(& wsl.exe --list --quiet | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ -match '^BravionCI[0-9a-f]{32}$' })
+          if ($names.Count -ne 1) { throw 'No unique disposable Bravion image to diagnose' }
+          Get-Content -Raw .github/scripts/wsl-runtime-diagnostic.py | & wsl.exe --distribution $names[0] --user root --exec /usr/bin/python3 -
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime diagnostic failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-wsl-probe
+          path: windows-probe.json
+          retention-days: 30

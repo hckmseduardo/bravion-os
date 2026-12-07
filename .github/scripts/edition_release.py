@@ -85,12 +85,25 @@ def plan(repo, target, repository):
     return {'include': entries}
 
 
+def validate_rust_report(target, report):
+    if target.startswith('docker-'):
+        return
+    payloads = report.get('pinned_rust_payloads_verified', {})
+    if (report.get('native_rust_compilation') is not True or not isinstance(payloads, dict)
+            or 'bin/rustc' not in payloads
+            or not any(name.startswith('lib/librustc_driver-') for name in payloads)
+            or not any(name.startswith('lib/libLLVM.so.') for name in payloads)
+            or not all(isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value) for value in payloads.values())):
+        raise ValueError('Desktop edition Rust payload or native compilation verification incomplete')
+
+
 def validate_report(target, path, report, windows=None, source=None):
     expected = dict(target=target, artifact=path.name, sha256=base.checksum(path), bytes=path.stat().st_size)
     if any(report.get(k) != v for k, v in expected.items()):
         raise ValueError('Edition report does not match the actual artifact')
     if not report.get('archive_integrity') or not report.get('base_inputs_verified'):
         raise ValueError('Unverified archive or native base')
+    validate_rust_report(target, report)
     if target == 'parallels-arm64':
         if not all(report.get(k) for k in ('uefi_firmware_boot', 'kernel_and_first_boot_service_smoke', 'disk_roundtrip_equal')):
             raise ValueError('Parallels image did not pass UEFI and disk checks')
@@ -195,6 +208,7 @@ def publish(repo, target, digest, source, directory, repository):
     report = json.loads(base.regular(directory / (target + '-validation.json')).read_text())
     if report.get('source_sha') != source or report.get('fingerprint') != digest or report.get('sha256') != manifest['sha256']:
         raise ValueError('Publication provenance mismatch')
+    validate_rust_report(target, report)
     required = ['archive_integrity', 'base_inputs_verified']
     if target == 'parallels-arm64':
         required += ['uefi_firmware_boot', 'kernel_and_first_boot_service_smoke', 'disk_roundtrip_equal']

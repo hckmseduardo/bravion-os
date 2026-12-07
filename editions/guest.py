@@ -162,6 +162,8 @@ def main(target):
                 else:
                     root = build / 'desktop-lfs'
                     overlay(origin / 'desktop-lfs', root, work, 'root')
+                    runtimes = module('edition_runtimes', REPO / 'editions/runtimes.py')
+                    proof.update(runtimes.restore_rust(root))
                     if target == 'parallels-arm64':
                         parallels(root, outputs, work, proof)
                     else:
