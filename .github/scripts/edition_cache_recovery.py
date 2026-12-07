@@ -42,6 +42,10 @@ def api(path):
 
 
 def instant(value):
+    # Older Buildx JSON exposes Go's UTC string rather than RFC3339.
+    match = re.fullmatch(r'(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?) \+0000 UTC', value)
+    if match:
+        value = match[1] + 'T' + match[2] + '+00:00'
     return datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
 
 
