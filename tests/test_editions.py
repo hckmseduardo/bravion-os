@@ -85,7 +85,9 @@ class EditionTests(unittest.TestCase):
         flags=['runtime_smoke','non_root','c_and_rust_compilation','save_load_tested','network_access_tested',
                'persistence_tested','signal_forwarding_tested','archive_integrity','base_inputs_verified','rootfs_configuration_checked']
         report=dict(target=target,artifact=artifact.name,sha256=digest,bytes=artifact.stat().st_size,
-                    source_sha=self.source,fingerprint=self.digest,**dict.fromkeys(flags,True))
+                    source_sha=self.source,fingerprint=self.digest,native_rust_compilation=True,
+                    pinned_rust_payloads_verified=dict.fromkeys(['bin/rustc','lib/librustc_driver-fixture.so','lib/libLLVM.so.fixture'],'a'*64),
+                    **dict.fromkeys(flags,True))
         (outputs/(target+'-validation.json')).write_text(json.dumps(report))
         destination=self.root/'assets'
         m.prepare(self.repo,target,self.digest,self.source,outputs,destination,part_bytes=part_bytes)
@@ -123,6 +125,15 @@ class EditionTests(unittest.TestCase):
         receipt.write_text(json.dumps(good));m.accept_windows(assets,receipt,'wsl2-amd64',self.digest,self.source)
         m.base.verify_transfer(assets,'wsl2-amd64',self.digest,self.source)
         self.assertTrue((assets/'windows-validation.json').is_file())
+
+    def test_desktop_rust_failure_blocks_publication_before_remote_mutation(self):
+        _,assets,report=self.fixture('wsl2-amd64')
+        report['native_rust_compilation']=False
+        (assets/'wsl2-amd64-validation.json').write_text(json.dumps(report));m.checksums(assets)
+        with patch.object(m.base,'gh_release') as gh:
+            with self.assertRaisesRegex(ValueError,'Rust payload or native compilation'):
+                m.publish(self.repo,'wsl2-amd64',self.digest,self.source,assets,'owner/repo')
+            gh.assert_not_called()
 
     def test_parallels_uses_firmware_disk_boot_without_kernel_injection(self):
         command=uefi.command(Path('/tmp/disk.img'),Path('/tmp/firmware.fd'))
