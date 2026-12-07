@@ -23,8 +23,15 @@ RECORDS = [
 DESCRIPTION = '[1/2] ADD rootfs.tar.gz /'
 
 
-def records():
-    data = subprocess.check_output(['docker', 'buildx', 'du', '--format=json'], text=True).strip()
+def selectors(cache_id):
+    # Buildx maps its id selector to a regexp. Anchor the full ID, and quote
+    # values for the older BuildKit expression parser (not for a shell).
+    return ['--filter', 'id=' + json.dumps('^' + cache_id + '$'),
+            '--filter', 'type=regular', '--filter', 'description=' + json.dumps(DESCRIPTION)]
+
+
+def records(filters=()):
+    data = subprocess.check_output(['docker', 'buildx', 'du', '--format=json', *filters], text=True).strip()
     values = []
     decoder = json.JSONDecoder()
     while data:
@@ -100,6 +107,8 @@ def main(root, apply):
                     or target + ', ' + fingerprint not in job['name'] or not job['name'].endswith('/ build')
                     or not instant(job['started_at']) <= instant(record['CreatedAt']) <= instant(job['completed_at'])):
                 raise ValueError('Cache creation does not match the successful native Bravion job')
+            if set(records(selectors(cache_id))) != {cache_id}:
+                raise ValueError('BuildKit filter did not select exactly the audited cache ID')
             plan.append(dict(cache_id=cache_id, reported_size=record['Size'], approximate_bytes=approximate_bytes(record['Size']), fingerprint=fingerprint,
                              source_sha=report['source_sha'], producer_run=run_id, producer_job=job_id))
         print('VERIFIED_RETIRED_CACHE_PLAN', json.dumps(plan), flush=True)
@@ -107,8 +116,7 @@ def main(root, apply):
             for item in plan:
                 # Exact immutable cache ID only. No image, container, volume,
                 # network, native file, shared cache or general prune command.
-                subprocess.run(['docker', 'buildx', 'prune', '--force', '--filter', 'id=' + item['cache_id'],
-                                '--filter', 'type=regular', '--filter', 'description=' + DESCRIPTION], check=True)
+                subprocess.run(['docker', 'buildx', 'prune', '--force', *selectors(item['cache_id'])], check=True)
         for path, expected in native.items():
             info = Path(path).stat()
             if (info.st_size, info.st_mtime_ns) != expected:
