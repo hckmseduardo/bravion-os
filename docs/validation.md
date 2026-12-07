@@ -2,6 +2,56 @@
 
 Validation is recorded separately for each target. The Docker terminal result covers userspace on Docker's host kernel. Disk-image, desktop and hardware checks are recorded below.
 
+## Daily development images, December 2026
+
+- Native AMD64 and Pi 4 ARM64 source-to-image builds completed with protected
+  checkpoint resumes, packaging/filesystem checks, SHA-256, compression checks
+  and kernel/systemd/first-boot boot probes. The final original validation run
+  was [47708899418](https://github.com/hckmseduardo/bravion-os/actions/runs/47708899418).
+  An unchanged-source run confirmed that already published inputs skip compilation.
+- Daily Docker AMD64 and ARM64 editions passed actual image load/identity,
+  UID/GID 1000, developer tools, C/Rust compilation, Python SSL/sqlite,
+  HTTPS/Git, user npm CLI, volume persistence and PID1 signal forwarding checks.
+  Each architecture has its own portable archive and acceptance report.
+- The generic Parallels ARM64 edition passed raw/Parallels disk equality,
+  archive integrity and actual QEMU UEFI firmware disk boot through kernel,
+  systemd and the first-boot account service. This check does not inject a kernel
+  with `-kernel`. The PVM excludes proprietary Tools. Download split parts and
+  follow `REASSEMBLE.txt` before unzipping the PVM.
+- WSL2 AMD64 passed strict native archive/account/ELF checks and an independent
+  [Windows acceptance job](https://github.com/hckmseduardo/bravion-os/actions/runs/47729623525/job/146348737110)
+  importing the exact artifact, creating a user/password on a real PTY,
+  restarting with UID 1000, and testing systemd, sudo, Windows drives, DNS,
+  developer tools and actual C/Rust compilation. The host used WSL 3.0.5.
+  `windows-validation.json` identifies the source and whole-artifact checksum.
+  Linux packaging alone cannot publish a WSL release.
+- Parallels and WSL additionally require original pinned Rust compiler/LLVM
+  payload hashes and actual native Rust compilation. A real Windows test exposed
+  legacy Debian 12 `strip` 2.40 corrupting LLVM 23 ELF load segments despite a
+  successful exit status. The same pinned payload reproduces exit 139 after that
+  strip and works unmodified. The edition overlay restores those exact upstream
+  components; the original native checkpoint disks remain read-only.
+- The release boundary verifies all transferred files and remote asset
+  size/digest/state before publishing a draft. Independent anonymous downloads
+  verify complete public archives, split reassembly and every asset checksum.
+
+The [development release receipts](https://github.com/hckmseduardo/bravion-os/releases)
+and [edition guide](editions.md) record the current per-target scope. Physical
+PC/Pi boot, fresh native Parallels graphical login on the M4, WSLg rendered
+applications and GPU acceleration remain separate tests. WSL ARM64 publication
+is disabled until a working Windows ARM64 WSL2 acceptance host is available.
+
+**Known primary desktop limitation:** the earlier AMD64 PC snapshot retains
+the Rust compiler damaged by the legacy host strip step. A read-only native
+probe reproduced its segmentation fault; firmware boot checks did not exercise
+that compiler. Docker installs intact pinned components, and the new Parallels
+and WSL overlays restore and test them. Correcting the original completed base
+stage requires a fresh native build and its own validation. The original
+native build disks were preserved; fresh base revisions still require at least
+80 GiB free storage per worker.
+
+The sections below preserve the earlier validation history.
+
 ## Docker terminal edition checks on 2026-12-03
 
 - Source checks pass: 57 Python regression tests, two Brave launcher tests, the growth checks and eight standalone Rust tests. Eleven container regressions cover target plans, architecture-specific LFS inputs, CLI commands, locked accounts, DNS configuration, archive contents/checksums, runtime architecture and failure reporting.
@@ -14,7 +64,7 @@ Validation is recorded separately for each target. The Docker terminal result co
 - The actual `bravion-os:0.12.0-dev-amd64` image passed non-root tool execution, C/Rust compilation, certificate checks, interactive terminal login, Python modules, external DNS/HTTPS/Git, offline user npm/Cargo CLI installation, C++, persistent home/project volumes, clean termination and a checksum-verified Docker save/load round trip. This is independent of the minimal fixture above.
 - `CONTAINER_COMPLETE` succeeded. The portable image, source bundle, checksums and independent validation/acceptance receipts are provided with the [AMD64 development preview](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1). The build's isolated smoke report leaves network testing false; the separate acceptance report records successful external network tests.
 
-ARM64 runtime execution remains untested. See [containers.md](containers.md) for commands and scope.
+ARM64 runtime execution was untested at that historical snapshot; the later daily native ARM64 acceptance is recorded above. See [containers.md](containers.md) for current commands and scope.
 
 ## Checks executed on 2026-11-18
 
@@ -55,9 +105,9 @@ The packaging test reused a prepared root. It does **not** prove the new source 
 
 ## Still pending
 
-- A complete successful run from empty storage through the final artifact check.
-- Full AMD64 system compilation and boot.
 - Fresh-account graphical and physical hardware tests of newly generated images.
+- Native M4 graphical login and WSLg/GPU validation, beyond automated firmware
+  boot and terminal acceptance.
 
 A build only reports `IMAGE_COMPLETE` after every stage, compression, checksum verification, and boot probe succeeds. Per-target artifact reports explicitly record graphical and physical tests as false until independently performed.
 

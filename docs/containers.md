@@ -2,20 +2,20 @@
 
 The **terminal edition** packages Bravion's native Linux From Scratch 13.0 userspace into a `FROM scratch` Docker image. It includes Bash, GCC/G++, Make, Python, Git, curl, Rust/Cargo, Node.js/npm and just. It uses the same pinned LFS recipes and runtime downloads as the other Bravion targets.
 
-Docker supplies the kernel, networking and process isolation. This edition starts a shell or your chosen command. COSMIC, Bravion Store, Flatpak, graphical applications, boot firmware, systemd startup and hardware services are not included. Use the VM/hardware editions for the desktop. There is no apt or distribution package repository; install project dependencies with the included language tools or build native software from source.
+Docker supplies the kernel, networking and process isolation. This edition starts a shell or your chosen command; it does not start systemd or hardware services. COSMIC, Bravion Store, Flatpak, graphical applications and boot firmware are not included. Use the VM/hardware editions for the desktop. There is no apt or distribution package repository; install project dependencies with the included language tools or build native software from source.
 
-**Status: verified AMD64 development preview.** On 2026-12-03, the native AMD64 build completed all 110 LFS recipe checkpoints from initially empty storage, with protected checkpoint resumes. The resulting image passed the real developer-tool smoke and additional interactive, network, user CLI, persistence, signal and archive-loading checks. ARM64 execution remains unverified.
+**Daily native AMD64 and ARM64 editions.** The daily pipeline derives each terminal edition from its verified native source-built LFS base in a disposable writable overlay, leaving native image checkpoints read-only. Both architectures must pass the real developer-tool smoke, C/Rust compilation, Python SSL/sqlite, HTTPS/Git, user npm CLI, persistence, signal and archive-loading checks before publication. The separate fresh Docker CLI source build remains available below.
 
-## Use the AMD64 preview
+## Use a daily release
 
-Download the [portable image and checksum](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1), plus its notices. No source build is required to use the archive:
+Download the matching [AMD64 development release](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-docker-amd64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883) or [ARM64 development release](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-docker-arm64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883), its portable archive and `.sha256` sidecar, plus its notices. These daily builds supersede the manual 3 December preview for new downloads. No source build is required. For AMD64:
 
 ```sh
 sha256sum -c bravion-os-0.12.0-dev-docker-amd64.tar.gz.sha256
 docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
 ```
 
-Then use the persistent workspace commands below. The release includes corresponding sources, build and acceptance reports, provenance and an optional Compose file. No registry image is published. The commands shown use a Linux/WSL shell and require Linux AMD64 container support.
+Then use the persistent workspace commands below. For ARM64, use the `docker-arm64` archive and `0.12.0-dev-arm64` image tag. Releases include upstream archives, exact build source, notices, checksums and acceptance provenance. The repository provides the Compose file. No registry image is published. The commands shown use a Linux/WSL shell and require native support for the selected Linux architecture.
 
 ## Build from source
 
@@ -81,6 +81,6 @@ docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
 docker run --rm -it --init bravion-os:0.12.0-dev-amd64
 ```
 
-The destination must support that Linux architecture. No registry publishing happens during a build. The smoke tests use an isolated network and do not certify external connectivity, AI authentication, graphical sessions or hardware access.
+The destination must support that Linux architecture. No registry publishing happens during a build. The base smoke uses an isolated network; daily release acceptance additionally verifies actual HTTPS/Git connectivity, SSL/sqlite, user npm installation, persistence, signal forwarding and loading the archive. AI authentication, graphical sessions and hardware access are not certified.
 
 Container behavior follows Docker's [base-image documentation](https://docs.docker.com/build/building/base-images/) and [container run reference](https://docs.docker.com/engine/containers/run/).
