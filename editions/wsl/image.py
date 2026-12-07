@@ -161,6 +161,9 @@ def publish(part, destination):
 
 def package(root, target, outputs):
     root = check_root(root)
+    for name in ('dev', 'proc', 'sys', 'run'):
+        if (root / name).is_mount():
+            raise ValueError('Unmount build-only virtual filesystems before WSL export: ' + name)
     if not (root / 'etc/wsl.conf').is_file() or (root / 'etc/resolv.conf').is_symlink() or (root / 'etc/resolv.conf').exists():
         raise ValueError('WSL configuration stage has not completed')
     outputs.mkdir(parents=True, exist_ok=True)
