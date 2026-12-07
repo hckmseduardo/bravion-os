@@ -1,0 +1,53 @@
+name: Read-only edition storage inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [release]
+    paths: [.github/workflows/edition-storage-audit.yml]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [bravion-amd64, bravion-arm64]
+    runs-on: [self-hosted, Linux, '${{ matrix.label }}']
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Inventory only pipeline storage and Docker metadata without modifying it
+        env:
+          STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+        run: |
+          python3 - <<'PY'
+          import json,os,re,shutil,subprocess
+          from pathlib import Path
+          root=Path(os.environ['STORAGE']).resolve()
+          print('FREE_GIB',round(shutil.disk_usage(root).free/1024**3,2),flush=True)
+          def size(path):
+              result=subprocess.run(['du','-s','-B1','--',str(path)],capture_output=True,text=True)
+              return int(result.stdout.split()[0]) if result.returncode==0 else result.stderr[-500:]
+          for path in sorted(root.iterdir()):
+              if path.is_symlink() or not path.is_dir():continue
+              if re.fullmatch(r'nightly-(?:amd64|pi4-arm64)-[0-9a-f]{64}',path.name):
+                  print('NATIVE_STORAGE',path.name,size(path),flush=True)
+              if re.fullmatch(r'edition-(?:parallels-arm64|docker-amd64|docker-arm64|wsl2-amd64)-[0-9a-f]{64}',path.name):
+                  print('EDITION_STORAGE',path.name,size(path),flush=True)
+                  for child in sorted(path.iterdir()):
+                      if not child.is_symlink():print('EDITION_CHILD',path.name,child.name,size(child),flush=True)
+                  for filename in ['base-proof.json','retained-validation.json']:
+                      if (path/filename).is_file():
+                          item=json.loads((path/filename).read_text())
+                          print('EDITION_METADATA',path.name,filename,json.dumps({k:item.get(k) for k in ['target','source_sha','fingerprint','image_id','artifact','sha256','archive_integrity','base_inputs_verified']}),flush=True)
+          subprocess.run(['docker','system','df'],check=True)
+          ids=subprocess.check_output(['docker','image','ls','--all','--quiet','--no-trunc'],text=True).split()
+          if ids:
+              for item in json.loads(subprocess.check_output(['docker','image','inspect',*sorted(set(ids))],text=True)):
+                  labels=item.get('Config',{}).get('Labels') or {}
+                  if labels.get('org.opencontainers.image.source')=='https://github.com/hckmseduardo/bravion-os':
+                      print('OWNED_RUNTIME',json.dumps({k:item.get(k) for k in ['Id','RepoTags','RepoDigests','Size']}),flush=True)
+          subprocess.run(['docker','buildx','du','--verbose'],check=False)
+          PY
