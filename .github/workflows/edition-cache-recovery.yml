@@ -1,0 +1,36 @@
+name: Recover three audited retired Bravion cache layers
+on:
+  push:
+    branches: [release]
+    paths: [.github/workflows/edition-cache-recovery.yml, .github/scripts/edition_cache_recovery.py]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply the exact public-image-backed three-record recovery plan
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: [self-hosted, Linux, bravion-arm64]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify ownership and public recovery copies before any cache change
+        env:
+          STORAGE: ${{ vars.BRAVION_STORAGE_ROOT || '/var/lib/bravion-builds' }}
+          GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && github.ref == 'refs/heads/main' }}
+        run: |
+          flags=()
+          if [[ "$APPLY" == true ]]; then flags+=(--apply); fi
+          python3 .github/scripts/edition_cache_recovery.py --root "$STORAGE" "${flags[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audited-cache-recovery
+          path: build-cache-recovery.json
+          if-no-files-found: error
