@@ -72,18 +72,24 @@ def link(path, target):
     path.symlink_to(target)
 
 
-def validate_accounts(passwd, shadow):
+def validate_accounts(passwd, shadow, allow_lfs_placeholders=False):
     accounts = [line.split(':') for line in passwd.splitlines() if line]
     if not any(row[0] == 'root' and row[2] == '0' for row in accounts):
         raise ValueError('Root account missing')
     if any(1000 <= int(row[2]) < 65534 for row in accounts):
         raise ValueError('Personal account in release root')
+    allowed = {'!', '!!', '*', '!*'}
+    if allow_lfs_placeholders:
+        # LFS creates passwd entries with x; pwconv preserves that impossible
+        # password placeholder, and locking root changes it to !x. These are
+        # not password hashes. Never accept arbitrary locked or unlocked hashes.
+        allowed |= {'x', '!x'}
     for line in shadow.splitlines():
-        if line and line.split(':')[1] not in {'!', '!!', '*', '!*'}:
+        if line and line.split(':')[1] not in allowed:
             raise ValueError('Password or unlocked account in release root')
 
 
-def check_root(root):
+def check_root(root, allow_lfs_placeholders=False):
     root = Path(root).resolve()
     if root == Path('/') or not (root / 'etc/lfs-release').is_file():
         raise ValueError('Expected a dedicated, completed LFS root')
@@ -91,13 +97,21 @@ def check_root(root):
         raise ValueError('Release root contains home directories')
     if (root / 'var/lib/pi-lfs/setup-complete').exists():
         raise ValueError('Release root has already completed personal setup')
-    validate_accounts((root / 'etc/passwd').read_text(), (root / 'etc/shadow').read_text())
+    validate_accounts((root / 'etc/passwd').read_text(), (root / 'etc/shadow').read_text(), allow_lfs_placeholders)
     return root
 
 
 def configure(root, target):
     basename(target)
-    root = check_root(root)
+    root = check_root(root, allow_lfs_placeholders=True)
+    rows = []
+    for line in (root / 'etc/shadow').read_text().splitlines():
+        row = line.split(':')
+        if len(row) > 1 and row[1] in {'x', '!x'}:
+            row[1] = '!'
+        rows.append(':'.join(row))
+    write(root / 'etc/shadow', '\n'.join(rows) + '\n', 0o600)
+    check_root(root)  # Export keeps the stricter, no-placeholder/no-password contract.
     for name in ('wsl.conf', 'wsl-distribution.conf'):
         write(root / 'etc' / name, (REPO / 'editions/wsl' / name).read_text())
     for source, dest, mode in (

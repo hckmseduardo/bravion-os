@@ -68,7 +68,7 @@ jobs:
               for line in (desktop/'etc/shadow').read_text().splitlines():
                   row=line.split(':');value=row[1]
                   if value in {'!','!!','*','!*'}:continue
-                  kind='empty' if not value else 'lock-markers-only' if set(value)<={'!','*'} else 'hash-or-other-data'
+                  kind='lfs-placeholder' if value in {'x','!x'} else 'empty' if not value else 'lock-markers-only' if set(value)<={'!','*'} else 'hash-or-other-data'
                   account=accounts.get(row[0],['','','unknown','','','','unknown'])
                   print('NONSTANDARD ACCOUNT LOCK',dict(name=row[0],uid=account[2],shell=account[-1],kind=kind,locked=value.startswith(('!','*'))))
           finally:

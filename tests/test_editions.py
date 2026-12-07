@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -22,6 +23,8 @@ m=load('edition_contract','.github/scripts/edition_release.py')
 transport=load('edition_transport','editions/reassemble.py')
 uefi=load('edition_uefi','editions/uefi_boot.py')
 proofs=load('edition_proofs','editions/base_proof.py')
+sys.path.insert(0,str(REPO/'.github/scripts'))
+cache=load('edition_cache_tests','.github/scripts/edition_cache.py')
 
 
 class EditionTests(unittest.TestCase):
@@ -56,7 +59,7 @@ class EditionTests(unittest.TestCase):
         for p in (REPO/'editions').rglob('*'):
             if p.suffix=='.py':ast.parse(p.read_text(),filename=str(p))
             if p.suffix=='.sh':subprocess.run(['bash','-n',str(p)],check=True)
-        for name in ['edition_build.py','edition_release.py']:
+        for name in ['edition_build.py','edition_release.py','edition_cache.py']:
             ast.parse((REPO/'.github/scripts'/name).read_text())
 
     def fixture(self,target='docker-amd64',part_bytes=100):
@@ -78,6 +81,8 @@ class EditionTests(unittest.TestCase):
         _,assets,report=self.fixture()
         transport.reassemble(assets,self.root/'whole')
         self.assertEqual(m.base.checksum(self.root/'whole'/report['artifact']),report['sha256'])
+        self.assertEqual((assets/(report['artifact']+'.sha256')).read_text().strip(),
+                         report['sha256']+'  '+report['artifact'])
         part=next(assets.glob('*.part-*'));part.write_bytes(b'corrupt transfer')
         with self.assertRaisesRegex(ValueError,'checksum'):
             transport.reassemble(assets,self.root/'corrupt')
@@ -131,3 +136,46 @@ class EditionTests(unittest.TestCase):
             self.assertEqual(m.plan(self.repo,target,'owner/repo'),{'include':[]})
         with patch.object(m.base,'release_for',return_value=None),patch.object(m.base,'tag_for',return_value=None):
             self.assertEqual(len(m.plan(self.repo,target,'owner/repo')['include']),1)
+
+    def cache_fixture(self):
+        path=self.root/('edition-docker-amd64-'+'a'*64);(path/'outputs').mkdir(parents=True)
+        proof=dict(target='docker-amd64',fingerprint='a'*64,source_sha='b'*40)
+        (path/'base-proof.json').write_text(json.dumps(proof))
+        report=proof|dict(artifact='image.tar.gz',sha256='c'*64,archive_integrity=True,base_inputs_verified=True)
+        (path/'outputs/docker-amd64-validation.json').write_text(json.dumps(report))
+        (path/'edition.lock').touch()
+        return path,report
+
+    def test_cache_collection_never_selects_native_storage_or_symlinks(self):
+        native=self.root/('nightly-amd64-'+'a'*64);native.mkdir();(native/'build.ext4').write_text('preserved')
+        with self.assertRaisesRegex(ValueError,'never native'):
+            cache.candidate(self.root,native)
+        alias=self.root/('edition-docker-amd64-'+'d'*64);alias.symlink_to(native,target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,'never native'):
+            cache.candidate(self.root,alias)
+        self.assertEqual((native/'build.ext4').read_text(),'preserved')
+
+    def test_unpublished_or_busy_cache_is_retained(self):
+        import fcntl
+        path,_=self.cache_fixture()
+        with patch.object(cache,'public_copy',return_value=False),patch.object(cache,'reclaim') as reclaim:
+            cache.main(self.root);reclaim.assert_not_called()
+        with (path/'edition.lock').open('r') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with patch.object(cache,'public_copy',return_value=True),patch.object(cache,'reclaim') as reclaim:
+                cache.main(self.root);reclaim.assert_not_called()
+        self.assertTrue((path/'outputs/docker-amd64-validation.json').is_file())
+
+    def test_uploaded_cleanup_refuses_another_jobs_source(self):
+        path,_=self.cache_fixture()
+        with patch.dict(cache.os.environ,EDITION_TARGET='docker-amd64',EDITION_FINGERPRINT='a'*64,EDITION_SOURCE_SHA='d'*40),patch.object(cache,'reclaim') as reclaim:
+            with self.assertRaisesRegex(ValueError,'another job'):
+                cache.main(self.root,path/'outputs')
+            reclaim.assert_not_called()
+
+    def test_public_cache_recovery_requires_exact_source_and_payload(self):
+        _,report=self.cache_fixture()
+        remote=dict(target_commitish=report['source_sha'],assets=[])
+        with patch.object(cache.release.base,'release_for',return_value=remote),patch.object(cache.release,'published',return_value=True),patch.object(cache,'remote_json',side_effect=[report|{'sha256':'d'*64},report]),patch.dict(cache.os.environ,GITHUB_REPOSITORY='owner/repo'):
+            with self.assertRaisesRegex(ValueError,'exact cache'):
+                cache.public_copy('docker-amd64','a'*64,report)
