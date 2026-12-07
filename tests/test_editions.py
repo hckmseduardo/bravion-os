@@ -24,6 +24,7 @@ m=load('edition_contract','.github/scripts/edition_release.py')
 transport=load('edition_transport','editions/reassemble.py')
 uefi=load('edition_uefi','editions/uefi_boot.py')
 proofs=load('edition_proofs','editions/base_proof.py')
+runtimes=load('edition_runtimes_tests','editions/runtimes.py')
 sys.path.insert(0,str(REPO/'.github/scripts'))
 cache=load('edition_cache_tests','.github/scripts/edition_cache.py')
 
@@ -62,6 +63,18 @@ class EditionTests(unittest.TestCase):
             if p.suffix=='.sh':subprocess.run(['bash','-n',str(p)],check=True)
         for name in ['edition_build.py','edition_release.py','edition_cache.py']:
             ast.parse((REPO/'.github/scripts'/name).read_text())
+
+    def test_rust_compiler_payload_rejects_corrupted_llvm_before_packaging(self):
+        component=self.root/'pinned-rust'; installed=self.root/'installed'
+        for name in ['bin/rustc','lib/librustc_driver-test.so','lib/libLLVM.so.23.1-rust']:
+            for folder in [component/'rustc',installed/'usr']:
+                path=folder/name;path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(b'\x7fELF'+name.encode())
+        receipt=runtimes.verify_compiler(installed,component)
+        self.assertEqual(len(receipt),3)
+        (installed/'usr/lib/libLLVM.so.23.1-rust').write_bytes(b'altered ELF load segments')
+        with self.assertRaisesRegex(ValueError,'differs from pinned payload'):
+            runtimes.verify_compiler(installed,component)
 
     def fixture(self,target='docker-amd64',part_bytes=100):
         outputs=self.root/'outputs';outputs.mkdir()

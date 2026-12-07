@@ -22,12 +22,15 @@ cargo --version
 node --version
 npm --version
 python3 --version
-echo 'CHECK: native C compilation and Node runtime'
+echo 'CHECK: native C and Rust compilation and Node runtime'
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 printf 'int main(void){return 0;}\n' > "$work/check.c"
 gcc "$work/check.c" -o "$work/check"
 "$work/check"
+printf 'fn main() { assert_eq!(2 + 2, 4); }\n' > "$work/check.rs"
+rustc "$work/check.rs" -o "$work/check-rust"
+"$work/check-rust"
 node -e 'if (process.platform !== "linux") process.exit(1)'
 if [[ ${1:-} == --require-wslg ]]; then
     [[ -n ${DISPLAY:-} && -n ${WAYLAND_DISPLAY:-} ]]
