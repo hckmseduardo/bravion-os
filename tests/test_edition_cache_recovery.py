@@ -2,6 +2,7 @@
 import datetime
 import importlib.util
 from pathlib import Path
+from copy import deepcopy
 import sys
 import unittest
 
@@ -27,3 +28,11 @@ class CacheMetadataTests(unittest.TestCase):
         for value in ('3.078', '3GB free', '-3GB', 'unknown'):
             with self.assertRaises(ValueError):
                 recovery.approximate_bytes(value)
+
+    def test_dependent_reference_must_have_exact_parent_job_and_unused_state(self):
+        record=dict(Description=recovery.WORKDIR,Parents=['owned-parent'],Type='regular',
+                    Mutable=False,Shared=False,Reclaimable=True,Size='4.128kB',CreatedAt='2026-12-06T23:28:29Z')
+        recovery.verify_dependent(record,'owned-parent','2026-12-06T23:22:17Z','2026-12-06T23:37:41Z')
+        for change in [dict(Parents=['another-build']),dict(Shared=True),dict(Mutable=True),dict(Reclaimable=False),dict(CreatedAt='2026-12-07T00:00:00Z')]:
+            with self.assertRaisesRegex(ValueError,'exact retired build'):
+                recovery.verify_dependent(record|change,'owned-parent','2026-12-06T23:22:17Z','2026-12-06T23:37:41Z')
