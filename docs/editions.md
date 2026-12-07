@@ -14,12 +14,47 @@ and desktop inputs, the target plan, exact Git source and protected stage
 receipts must agree before a base can be reused. Changed system inputs require
 the regular primary build, not an old published rootfs.
 
+Derived packaging requires at least **18 GiB free** and a completed matching
+native base. A fresh native source build requires **80 GiB free**. Retaining
+older native build disks can leave insufficient capacity for the next base
+revision; expand storage or arrange an explicit archival plan before that build.
+
+Parallels and WSL overlays restore the same checksum-pinned Rust toolchain,
+verify installed compiler/LLVM bytes against the upstream payloads, and compile
+and execute Rust before export. This avoids the legacy Debian 12 host `strip`
+corruption of LLVM 23 load segments. The independent Windows test compiles Rust
+again after import. Native build disks are not modified by this repair.
+
+Temporary edition exports are reclaimed after their verified Actions artifact
+transfer. Older exports can be reclaimed only when exact source/payload receipts
+and a public release provide a verified recovery copy. Small audit receipts are
+retained. Native `nightly-*` build disks, the shared source cache, unknown/busy
+directories and tagged/referenced runtime images are preserved.
+
+BuildKit can retain layer caches after an untagged runtime image is removed.
+The manual audited-cache recovery workflow handles only the explicitly proved
+retired ADD/WORKDIR records, with public-image receipts, successful native-job
+timestamps, exact dependency selectors and unchanged native-disk checks.
+Other caches and native build disks remain outside that recovery plan.
+
 Run **Daily image releases → all** for the complete release check. The separate
 **Release Parallels, Docker and WSL editions** workflow retries editions against
 completed matching native storage. Publication runs only from trusted `main`.
 Every release is a development prerelease with `SHA256SUMS`, exact build source,
 upstream source archives, inventory, notices, provenance and validation reports.
 Assets over GitHub's per-file limit are split; follow `REASSEMBLE.txt` before use.
+
+## Validated development downloads
+
+| Edition | Package |
+| --- | --- |
+| [Parallels ARM64 UEFI](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-parallels-arm64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883) | PVM ZIP; follow REASSEMBLE.txt for split parts |
+| [Docker AMD64](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-docker-amd64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883) | Portable docker load archive |
+| [Docker ARM64](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-docker-arm64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883) | Portable native ARM64 docker load archive |
+| [WSL2 AMD64](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-wsl2-amd64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883) | Importable .wsl package; independently accepted on Windows |
+
+Each release records its own exact Git source in `release-manifest.json`.
+Documentation and maintenance-only commits do not change image inputs.
 
 ## Parallels on Apple Silicon
 

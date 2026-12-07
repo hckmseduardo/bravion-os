@@ -14,7 +14,7 @@
 
 ![Wallpaper original do Bravion](branding/bravion-wallpaper.png)
 
-O Bravion reúne terminal, editor, navegador e ferramentas de IA em um ambiente voltado ao desenvolvimento, à automação e à robótica. A base Linux e o desktop são construídos a partir das fontes; Rust e Node.js usam distribuições binárias oficiais verificadas; o próximo build instala o Brave pelo Flathub, com metadados assinados. O projeto ainda é experimental: não inclui ROS nem garantias de tempo real.
+O Bravion reúne terminal, editor, navegador e ferramentas de IA em um ambiente voltado ao desenvolvimento, à automação e à robótica. A base Linux e o desktop são construídos a partir das fontes; Rust e Node.js usam distribuições binárias oficiais verificadas; os builds atuais instalam o Brave pelo Flathub, com metadados assinados. O projeto ainda é experimental: não inclui ROS nem garantias de tempo real.
 
 ## O que vem na imagem
 
@@ -33,10 +33,12 @@ A Store oferece ferramentas como Codex, Claude Code, Grok Build e VS Code, além
 
 | Destino | Arquitetura | Situação |
 | --- | --- | --- |
-| Raspberry Pi 4 por USB | ARM64 | Imagem 0.11.1 gerada; teste físico dessa revisão ainda pendente |
-| Parallels no Apple Silicon | ARM64 | Imagem gerada; monitores estendidos e cliques alinhados confirmados na VM de desenvolvimento |
-| PCs Intel e AMD de 64 bits | x86-64 / AMD64 | Compilação em andamento; sem release inicializável validada |
+| Raspberry Pi 4 por USB | ARM64 | Build nativo e boot do kernel no QEMU aprovados; teste físico no Pi pendente |
+| Parallels no Apple Silicon | ARM64 | Edição UEFI genérica em PVM; boot por firmware e conversão de disco aprovados; sessão gráfica no M4 não testada |
+| PCs Intel e AMD de 64 bits | x86-64 / AMD64 | Imagem inicializável experimental; build nativo e boot UEFI no QEMU aprovados; PCs físicos não testados |
 | UTM no Apple Silicon | ARM64 | Ambiente histórico de desenvolvimento; revisão atual não validada |
+| Docker | AMD64 e ARM64 | Edições nativas de terminal com testes reais de ferramentas, rede, persistência, sinais e carga do arquivo |
+| WSL2 | AMD64 | Rootfs importável; publicação exige importação, conta, systemd, sudo e ferramentas no Windows real; ARM64 desativado sem host de validação |
 
 **AMD64 e x86-64 são nomes da mesma arquitetura de 64 bits para Intel e AMD. ARM64 é outra arquitetura.** As imagens do Pi e do Parallels têm requisitos de boot diferentes.
 
@@ -62,7 +64,7 @@ Um comando prepara o ambiente isolado, baixa e verifica fontes, compila o sistem
 
 Use um diretório exclusivo por arquitetura e revisão de fontes, com **pelo menos 80 GiB livres**. Prefira SSD e 8–16 GiB de RAM no Docker. A compilação emulada de AMD64 em um Mac ARM pode demorar bastante. `--jobs 1` reduz a pressão de memória.
 
-O destino Parallels encontra o ISO oficial ARM64 dos Tools na instalação local do Mac; em outro ambiente, informe `--tools-iso /caminho/prl-tools-lin-arm.iso`. Esse componente proprietário não está no repositório.
+A variante Parallels gerada diretamente pela CLI encontra o ISO oficial ARM64 dos Tools na instalação local do Mac; em outro ambiente, informe `--tools-iso /caminho/prl-tools-lin-arm.iso`. Esse componente proprietário não está no repositório. A edição UEFI genérica do pipeline diário não inclui nem exige Tools.
 
 ```sh
 ./bravion status --storage /caminho/absoluto/build-pi4
@@ -70,14 +72,14 @@ O destino Parallels encontra o ISO oficial ARM64 dos Tools na instalação local
 
 Os resultados ficam em `<storage>/outputs`. Repetir o mesmo comando retoma etapas concluídas. Correções restritas a etapas ainda não iniciadas podem ser retomadas automaticamente, após comparar os dados de entrada. Mudanças que afetem etapas já iniciadas exigem outro diretório.
 
-**A execução completa das imagens de desktop do zero ainda está em validação.** Testes locais aprovados e imagens empacotadas a partir de um sistema preparado não comprovam, sozinhos, uma compilação completa das fontes. Consulte o [registro de validação](docs/validation.md).
+As compilações nativas AMD64 e Pi 4 a partir das fontes, com retomadas protegidas, concluíram a geração e os testes de boot. As novas edições têm validação independente por destino; login gráfico no M4 e hardware físico continuam fora dessa cobertura. Consulte o [registro de validação](docs/validation.md), incluindo a limitação do Rust na imagem PC anterior.
 
 ## Edição de terminal para Docker
 
-A [prévia AMD64 para Docker](https://github.com/hckmseduardo/bravion-os/releases/tag/v0.12.0-dev-docker-amd64.1) passou pela compilação nativa completa do LFS e pelos testes do contêiner real. O destino `docker-arm64` ainda é experimental e não foi validado em execução. Os destinos compilam o mesmo Linux From Scratch e incluem Bash, GCC, Python, Git, curl, Rust/Cargo e Node.js/npm. O contêiner usa o kernel do Docker e inicia como usuário `bravion`, sem privilégios; COSMIC, Store gráfica e serviços de hardware ficam nas edições para VM e hardware.
+Use os [releases diários Docker AMD64 e ARM64](https://github.com/hckmseduardo/bravion-os/releases), que substituem a prévia manual de 3 de dezembro para novos downloads. As duas arquiteturas têm testes reais de ferramentas, compilação C/Rust, Python SSL/sqlite, HTTPS/Git, instalação npm pelo usuário, volumes persistentes, sinais e carga do arquivo. As edições usam o mesmo Linux From Scratch e incluem Bash, GCC, Python, Git, curl, Rust/Cargo e Node.js/npm. O contêiner usa o kernel do Docker e inicia como usuário `bravion`, sem privilégios; COSMIC e a Store gráfica ficam nas edições para VM e hardware.
 
 ```sh
-# Depois de baixar a prévia e o arquivo de checksum:
+# Depois de baixar o release AMD64 e seu arquivo de checksum:
 sha256sum -c bravion-os-0.12.0-dev-docker-amd64.tar.gz.sha256
 docker load --input bravion-os-0.12.0-dev-docker-amd64.tar.gz
 docker run --rm -it --init \
@@ -86,11 +88,16 @@ docker run --rm -it --init \
   bravion-os:0.12.0-dev-amd64
 ```
 
-A imagem pronta funciona sem modo privilegiado. A compilação a partir das fontes exige Docker privilegiado e 80 GiB livres. Não há imagem pré-compilada publicada em registry. Consulte o [guia Docker](docs/containers.md) para volumes persistentes, arquivos portáteis e limites de validação.
+A imagem pronta funciona sem modo privilegiado. No ARM64, use o arquivo `docker-arm64` e a tag `bravion-os:0.12.0-dev-arm64`. A compilação nova a partir das fontes exige Docker privilegiado e 80 GiB livres. Não há imagem pré-compilada publicada em registry. Consulte o [guia Docker](docs/containers.md) para volumes e o [guia das edições diárias](docs/editions.md) para verificações e importação no Parallels e no WSL2.
 
 ## Imagens ARM64 e tamanhos
 
-As imagens ARM64 0.11.1 geradas localmente tiveram aproximadamente **1,06 GB** no Pi e **1,63 GB** no Parallels, compactadas. Esses arquivos não estão no Git nem publicados como assets de release. Os tamanhos não prometem o tamanho das próximas versões.
+- [Parallels ARM64 UEFI](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-parallels-arm64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883)
+- [Docker AMD64](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-docker-amd64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883)
+- [Docker ARM64](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-docker-arm64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883)
+- [WSL2 AMD64](https://github.com/hckmseduardo/bravion-os/releases/tag/nightly-wsl2-amd64-28908823c24362bd5cae5c1e51cacac07d948b5b72c2cacb3806763483c77883)
+
+Os [releases de desenvolvimento](https://github.com/hckmseduardo/bravion-os/releases) contêm os arquivos publicados, checksums, relatórios e instruções de uso. Downloads grandes são divididos em partes; siga `REASSEMBLE.txt` antes de importar. Os tamanhos variam por edição. As imagens locais históricas 0.11.1 tiveram aproximadamente 1,06 GB no Pi e 1,63 GB no Parallels; não são referência para o tamanho atual.
 
 A imagem compactada representa o conteúdo; a capacidade disponível no disco virtual pode ser maior. No Pi, use **Raspberry Pi Imager → Use custom**. No Parallels, extraia o ZIP e abra o `.pvm`. Veja o [guia de instalação](docs/installation.md).
 

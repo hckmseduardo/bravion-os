@@ -48,7 +48,7 @@ The CLI builds a Docker image containing a fixed copy of the source, then runs t
 7. Compress or convert to a Parallels VM bundle.
 8. Verify checksums and archive integrity; boot a disposable VM snapshot until the first-boot service starts.
 
-No intermediate hand-built root filesystem, personal VM, or manually installed desktop is required by the pipeline. Current clean-build validation status is recorded in [validation.md](validation.md); the complete new pipeline has not yet finished that validation.
+No intermediate hand-built root filesystem, personal VM, or manually installed desktop is required by the pipeline. Native AMD64 and Pi 4 source-to-image builds have completed with verified checkpoints. Current validation scope is recorded in [validation.md](validation.md); the derived editions have additional independent [runtime gates](editions.md).
 
 ## Follow progress and resume
 
@@ -119,8 +119,11 @@ day at **03:17 UTC**. GitHub can delay scheduled jobs. After this workflow is me
 into the default branch, it can also be started from Actions → Daily image releases
 → Run workflow, selecting all targets or a single target.
 
-- Public targets are Raspberry Pi 4 ARM64 and **experimental AMD64**. Each target
-  publishes independently; a failed target does not prevent the other release.
+- Primary targets are Raspberry Pi 4 ARM64 and **experimental AMD64**. They finish
+  before the derived generic Parallels ARM64, Docker AMD64/ARM64 and WSL2 AMD64
+  editions. Each edition has independent acceptance/publication gates; see
+  [daily editions](editions.md). WSL ARM64 stays disabled without a real Windows
+  ARM64 WSL2 validation host.
 - The planner fingerprints tracked image inputs: source contents, paths, executable
   modes, symlinks, `VERSION`, and release tooling. Documentation-only and test-only
   commits do not trigger recompilation. Untracked build output is ignored.
@@ -208,7 +211,8 @@ concurrency lock with manual builds.
 
 `Generate image` keeps its existing workflow-dispatch entry point for all three
 targets and retains outputs on the worker. Parallels requires the official local
-Tools ISO at the automatic Mac discovery path. It remains a manual, local-output
-build because the Tools are proprietary operator-supplied inputs; it is excluded
-from automatic public releases. A hosted worker is not promised to have enough
-disk, RAM or time for full operating-system compilation.
+Tools ISO at the automatic Mac discovery path. This Tools-including CLI variant
+remains a manual, local-output build. The daily generic Parallels UEFI edition
+uses no proprietary Tools input and publishes an importable PVM after actual
+firmware disk boot, archive and disk conversion checks pass. A hosted worker is
+not promised to have enough disk, RAM or time for full operating-system compilation.
