@@ -75,10 +75,12 @@ def terminal(command, responses, timeout=180):
 
 
 def main(mode):
-    if os.geteuid() != 0 or 'microsoft' not in os.uname().release.lower() or 'wsl2' not in os.uname().release.lower():
+    if 'microsoft' not in os.uname().release.lower() or 'wsl2' not in os.uname().release.lower():
         raise RuntimeError('Use only in the disposable imported WSL2 CI image')
-    record = Path('/var/lib/bravion/wsl-ci-account.json')
+    record = Path('/home/bravionci/.wsl-ci-account.json')
     if mode == 'setup':
+        if os.geteuid() != 0:
+            raise RuntimeError('Initial account setup requires root in the disposable CI image')
         if record.exists():
             raise RuntimeError('Refusing an existing CI account record')
         name = 'bravionci'
@@ -90,13 +92,19 @@ def main(mode):
         ])
         with os.fdopen(os.open(record, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
             json.dump(dict(username=name, password=password), stream)
+        account = pwd.getpwnam(name)
+        if account.pw_uid != 1000:
+            raise RuntimeError('Unexpected CI account identity')
+        os.chown(record, account.pw_uid, account.pw_gid)
     elif mode == 'smoke':
+        if os.geteuid() != 1000:
+            raise RuntimeError('Run terminal acceptance through the real WSL default-user login')
         try:
             account = json.loads(record.read_text())
             name = account['username']
             if name != 'bravionci' or pwd.getpwnam(name).pw_uid != 1000:
                 raise RuntimeError('Unexpected CI test account')
-            terminal(['/usr/sbin/runuser', '-u', name, '--', '/usr/libexec/bravion/wsl-smoke'], [
+            terminal(['/usr/libexec/bravion/wsl-smoke'], [
                 (r'password for [^:\r\n]+:\s*', account['password']),
             ])
         finally:

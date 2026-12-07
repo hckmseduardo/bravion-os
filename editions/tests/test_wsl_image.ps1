@@ -55,7 +55,7 @@ try {
     $uid = (& wsl.exe --distribution $name --exec /usr/bin/id -u | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $uid -ne '1000') { throw 'Real Windows default-user login failed.' }
     $report.windows_first_boot_tested = $true
-    Get-Content -Raw -Encoding UTF8 -LiteralPath $guest | & wsl.exe --distribution $name --user root --exec /usr/bin/python3 - smoke
+    Get-Content -Raw -Encoding UTF8 -LiteralPath $guest | & wsl.exe --distribution $name --exec /usr/bin/python3 - smoke
     if ($LASTEXITCODE -ne 0) { throw 'Real WSL2 systemd, sudo or developer tools check failed.' }
     $report.sudo_and_developer_tools_tested = $true
     $report.passed = $true
