@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import urllib.request
@@ -44,6 +45,18 @@ def instant(value):
     return datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
 
 
+def approximate_bytes(value):
+    text = str(value)
+    if text.isdigit():
+        return int(text)
+    match = re.fullmatch(r'([0-9]+(?:\.[0-9]+)?)(B|[KMGT]i?B)', text)
+    if not match:
+        raise ValueError('Unknown Buildx size representation')
+    unit = match[2]
+    multiplier = 1 if unit == 'B' else (1024 if 'i' in unit else 1000) ** ('KMGT'.index(unit[0]) + 1)
+    return int(float(match[1]) * multiplier)
+
+
 def main(root, apply):
     if os.uname().machine != 'aarch64' or os.environ['GITHUB_REPOSITORY'] != 'hckmseduardo/bravion-os':
         raise ValueError('This audited cache plan belongs only to the native Bravion ARM worker')
@@ -69,7 +82,7 @@ def main(root, apply):
             record = inventory[cache_id]
             if (record['Description'] != DESCRIPTION or record['Type'] != 'regular'
                     or record['Mutable'] is not False or record['Shared'] is not False
-                    or record['Reclaimable'] is not True or not 2 * 1024**3 < int(record['Size']) < 4 * 1024**3):
+                    or record['Reclaimable'] is not True or not 2 * 1024**3 < approximate_bytes(record['Size']) < 4 * 1024**3):
                 raise ValueError('Audited record changed or is shared/in use; retaining it')
             target = 'docker-arm64'
             path = root / ('edition-' + target + '-' + fingerprint)
@@ -83,7 +96,7 @@ def main(root, apply):
                     or target + ', ' + fingerprint not in job['name'] or not job['name'].endswith('/ build')
                     or not instant(job['started_at']) <= instant(record['CreatedAt']) <= instant(job['completed_at'])):
                 raise ValueError('Cache creation does not match the successful native Bravion job')
-            plan.append(dict(cache_id=cache_id, bytes=int(record['Size']), fingerprint=fingerprint,
+            plan.append(dict(cache_id=cache_id, reported_size=record['Size'], approximate_bytes=approximate_bytes(record['Size']), fingerprint=fingerprint,
                              source_sha=report['source_sha'], producer_run=run_id, producer_job=job_id))
         print('VERIFIED_RETIRED_CACHE_PLAN', json.dumps(plan), flush=True)
         if apply:

@@ -2,7 +2,7 @@ name: Recover three audited retired Bravion cache layers
 on:
   push:
     branches: [release]
-    paths: [.github/workflows/edition-cache-recovery.yml]
+    paths: [.github/workflows/edition-cache-recovery.yml, .github/scripts/edition_cache_recovery.py]
   workflow_dispatch:
     inputs:
       apply:
