@@ -105,6 +105,15 @@ class WslArchiveTests(unittest.TestCase):
             image.package(self.root, 'wsl2-arm64', self.outputs)
         self.assertFalse(list(self.outputs.glob('*.tar')))
 
+    def test_live_virtual_filesystem_is_rejected_before_any_tar_export(self):
+        image.configure(self.root, 'wsl2-amd64')
+        with patch.object(Path, 'is_mount', autospec=True, side_effect=lambda path: path == self.root/'sys'), \
+             patch.object(image.subprocess, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'Unmount build-only virtual filesystems'):
+                image.package(self.root, 'wsl2-amd64', self.outputs)
+            run.assert_not_called()
+        self.assertFalse(self.outputs.exists())
+
     def test_arm64_archive_roundtrip_and_configuration_retry(self):
         shell = self.root / 'usr/bin/bash'
         shell.write_bytes(shell.read_bytes()[:18] + (183).to_bytes(2, 'little'))

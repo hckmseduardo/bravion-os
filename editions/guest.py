@@ -164,6 +164,11 @@ def main(target):
                     overlay(origin / 'desktop-lfs', root, work, 'root')
                     runtimes = module('edition_runtimes', REPO / 'editions/runtimes.py')
                     proof.update(runtimes.restore_rust(root))
+                    # Chroot compiler checks bind the live virtual filesystems.
+                    # Export only the stable root after those checks finish.
+                    for name in ['dev', 'proc', 'sys', 'run']:
+                        if (root / name).is_mount():
+                            run('umount', '--recursive', root / name)
                     if target == 'parallels-arm64':
                         parallels(root, outputs, work, proof)
                     else:
