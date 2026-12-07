@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -179,3 +180,16 @@ class EditionTests(unittest.TestCase):
         with patch.object(cache.release.base,'release_for',return_value=remote),patch.object(cache.release,'published',return_value=True),patch.object(cache,'remote_json',side_effect=[report|{'sha256':'d'*64},report]),patch.dict(cache.os.environ,GITHUB_REPOSITORY='owner/repo'):
             with self.assertRaisesRegex(ValueError,'exact cache'):
                 cache.public_copy('docker-amd64','a'*64,report)
+
+    def test_runtime_cache_keeps_tags_and_never_forces_content_digest_removal(self):
+        image='sha256:'+'a'*64
+        info=dict(RepoTags=[],RepoDigests=['bravion-os@'+image],Config=dict(Labels={
+            'org.opencontainers.image.source':'https://github.com/hckmseduardo/bravion-os',
+            'org.opencontainers.image.title':'Bravion OS Container'}))
+        with patch.object(cache.subprocess,'run',side_effect=[SimpleNamespace(returncode=0,stdout=json.dumps([info])),SimpleNamespace(returncode=0)]) as run:
+            cache.reclaim_untagged_runtime({'image_id':image})
+            self.assertEqual(run.call_args.args[0],['docker','image','rm','--no-prune',image])
+        info['RepoTags']=['bravion-os:current']
+        with patch.object(cache.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=json.dumps([info]))) as run:
+            cache.reclaim_untagged_runtime({'image_id':image})
+            self.assertEqual(run.call_count,1)

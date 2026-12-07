@@ -91,11 +91,12 @@ def reclaim_untagged_runtime(report):
         return
     info = json.loads(result.stdout)[0]
     labels = info.get('Config', {}).get('Labels') or {}
-    if (info.get('RepoTags') or info.get('RepoDigests')
+    if (info.get('RepoTags')
             or labels.get('org.opencontainers.image.source') != 'https://github.com/hckmseduardo/bravion-os'
             or labels.get('org.opencontainers.image.title') != 'Bravion OS Container'):
         return
-    # No --force or parent pruning: a tag, user-derived image or running
+    # Content digests alone do not make this publicly recoverable owned cache
+    # a user tag. No --force or parent pruning: a tag, derived image or running
     # container keeps its references. The exact archive is already public.
     subprocess.run(['docker', 'image', 'rm', '--no-prune', image], check=False)
 

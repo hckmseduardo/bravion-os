@@ -1,11 +1,15 @@
 #!/bin/bash
 # Run inside Windows WSL2 after import and account creation.
 set -euo pipefail
+trap 'code=$?; printf "FAIL: WSL acceptance at line %s (exit %s)\n" "$LINENO" "$code" >&2; exit "$code"' ERR
+echo 'CHECK: native WSL2 kernel and default user'
 [[ $(uname -r | tr '[:upper:]' '[:lower:]') == *microsoft*wsl2* ]]
 [[ $(id -u) == 1000 ]]
+echo 'CHECK: systemd, Windows drive and generated DNS'
 [[ $(cat /proc/1/comm) == systemd ]]
 [[ -d /mnt/c && -s /etc/resolv.conf ]]
 getent hosts github.com >/dev/null
+echo 'CHECK: developer tools and sudo authentication'
 for command in gcc git rustc cargo node npm python3 sudo; do
     command -v "$command" >/dev/null
 done
@@ -18,6 +22,7 @@ cargo --version
 node --version
 npm --version
 python3 --version
+echo 'CHECK: native C compilation and Node runtime'
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 printf 'int main(void){return 0;}\n' > "$work/check.c"
