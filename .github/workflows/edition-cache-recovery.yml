@@ -1,4 +1,4 @@
-name: Recover three audited retired Bravion cache layers
+name: Recover three audited retired Bravion build caches
 on:
   push:
     branches: [release]
@@ -30,6 +30,7 @@ jobs:
           if [[ "$APPLY" == true ]]; then flags+=(--apply); fi
           python3 .github/scripts/edition_cache_recovery.py --root "$STORAGE" "${flags[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: audited-cache-recovery
           path: build-cache-recovery.json
