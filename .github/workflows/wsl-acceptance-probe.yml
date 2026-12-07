@@ -73,6 +73,14 @@ jobs:
       - name: Test actual Windows import and default-user terminal acceptance
         shell: powershell
         run: ./editions/tests/test_wsl_image.ps1 -ArtifactDirectory test-image -ReportPath windows-probe.json
+      - name: Diagnose a failed runtime inside only the disposable imported image
+        if: failure()
+        shell: powershell
+        run: |
+          $names=@(& wsl.exe --list --quiet | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ -match '^BravionCI[0-9a-f]{32}$' })
+          if ($names.Count -ne 1) { throw 'No unique disposable Bravion image to diagnose' }
+          Get-Content -Raw .github/scripts/wsl-runtime-diagnostic.py | & wsl.exe --distribution $names[0] --user root --exec /usr/bin/python3 -
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime diagnostic failed' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
