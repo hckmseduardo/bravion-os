@@ -20,7 +20,8 @@ spec.loader.exec_module(base)
 TARGETS = {'parallels-arm64': 'pi4-arm64', 'docker-amd64': 'amd64',
            'docker-arm64': 'pi4-arm64', 'wsl2-amd64': 'amd64'}
 INPUTS = {'.github/scripts/edition_release.py', '.github/scripts/edition_build.py',
-          '.github/workflows/release-editions.yml', '.github/workflows/release-edition.yml'}
+          '.github/scripts/edition_cache.py', '.github/workflows/release-editions.yml',
+          '.github/workflows/release-edition.yml'}
 
 
 def fingerprint(repo, revision='HEAD'):
@@ -164,6 +165,9 @@ def prepare(repo, target, digest, source, outputs, destination, part_bytes=base.
     manifest = dict(target=target, fingerprint=digest, source_sha=source, version=version,
                     base_target=TARGETS[target], artifact=image.name, bytes=image.stat().st_size,
                     sha256=expected, parts=names)
+    # The portable import helper verifies this whole-file sidecar, including
+    # after a split WSL package has been reassembled by the user.
+    (destination / (image.name + '.sha256')).write_text(expected + '  ' + image.name + '\n')
     (destination / 'release-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     checksums(destination)
 

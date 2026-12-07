@@ -57,7 +57,10 @@ def parallels(root, outputs, work, proof):
     # Give this VM its own built-in serial console and rebuild in an overlay
     # of the verified objects; the Pi kernel and its checkpoints stay untouched.
     source = next(Path('/origin/kernel').glob('linux-*'))
-    kernel = work / 'kernel'
+    # Keep Kbuild's original absolute source location inside this disposable
+    # /build tree. Moving it invalidates absolute dependency paths and needlessly
+    # recompiles the entire kernel instead of the changed VM configuration.
+    kernel = Path('/build/kernel') / source.name
     overlay(source, kernel, work, 'kernel')
     run('scripts/config', '--set-str', 'CMDLINE',
         'root=PARTUUID=4c465350-02 rootfstype=ext4 rootwait rw console=tty0 console=ttyAMA0,115200 net.ifnames=0', cwd=kernel)
@@ -182,9 +185,6 @@ def main(target):
             finally:
                 # All mounts and work trees belong to this invocation only.
                 subprocess.run(['umount','-R',str(build)], check=False)
-                kernel = work / 'kernel'
-                if kernel.exists():
-                    subprocess.run(['umount',str(kernel)], check=False)
     finally:
         subprocess.run(['umount','-R',str(build)], check=False)
         subprocess.run(['umount','/outputs'], check=False)

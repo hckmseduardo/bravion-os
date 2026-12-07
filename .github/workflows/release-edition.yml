@@ -32,6 +32,10 @@ jobs:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Reclaim only verified public edition caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/edition_cache.py --root "$EDITION_STORAGE"
       - name: Build from proven native checkpoints without modifying them
         run: |
           python3 .github/scripts/edition_build.py --target "$EDITION_TARGET" \
@@ -51,6 +55,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+      - name: Reclaim temporary export after its verified artifact transfer
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/edition_cache.py --root "$EDITION_STORAGE" --uploaded "$EDITION_OUTPUTS"
       - name: Stop only this job's edition builder
         if: always()
         run: |

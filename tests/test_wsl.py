@@ -49,6 +49,22 @@ def fixture(root, machine=62):
 
 
 class WslArchiveTests(unittest.TestCase):
+    def test_lfs_placeholders_are_locked_in_configuration_but_hashes_are_never_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)/'root';fixture(root)
+            shadow=root/'etc/shadow'
+            shadow.write_text('root:!x:1::::::\nsshd:x:1::::::\n')
+            with self.assertRaisesRegex(ValueError,'Password or unlocked'):
+                image.check_root(root)
+            image.configure(root,'wsl2-amd64')
+            self.assertEqual(shadow.read_text(),'root:!:1::::::\nsshd:!:1::::::\n')
+            self.assertEqual(shadow.stat().st_mode&0o777,0o600)
+            image.check_root(root)
+            for field in ['$y$credential-hash','!$y$locked-credential-hash','password','']:
+                shadow.write_text('root:'+field+':1::::::\nsshd:!:1::::::\n')
+                with self.assertRaisesRegex(ValueError,'Password or unlocked'):
+                    image.configure(root,'wsl2-amd64')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
