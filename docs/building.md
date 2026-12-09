@@ -198,8 +198,14 @@ storage when resuming; after successful publication, old build directories can
 be archived or removed by the operator to recover space. The workflow does not
 automatically delete build state. Filesystem-free blocks are returned to sparse
 backing files when builds exit; live files and checkpoints are retained.
-Temporary Actions transfer artifacts expire
-after seven days; published GitHub Release assets remain available.
+After success, failure or cancellation, build jobs stop only their own labelled
+builder and remove their local Actions transfer directory, partial `.part`/`.tmp`
+exports and abandoned WSL packaging directories. Cleanup takes the build lock
+and refuses symlinked paths or mounted scratch trees. Completed outputs, logs,
+checkpoints, native disks and the shared source cache are retained for recovery;
+no global Docker prune runs. Cleanup errors fail the job visibly. The uploaded
+Actions artifacts expire after seven days; published GitHub Release assets remain
+available.
 
 The planner and native compiler have read-only repository permissions. Only the
 hosted publication job receives `contents: write` and artifact read access, using the built-in

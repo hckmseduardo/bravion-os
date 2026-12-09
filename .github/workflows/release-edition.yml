@@ -48,6 +48,7 @@ jobs:
             --fingerprint "$EDITION_FINGERPRINT" --source-sha "$EDITION_SOURCE_SHA" \
             --outputs "$EDITION_OUTPUTS" --destination "$staging"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: upload
         with:
           name: edition-${{ inputs.target }}
           path: ${{ env.EDITION_TRANSFER }}/
@@ -56,15 +57,17 @@ jobs:
           retention-days: 7
           overwrite: true
       - name: Reclaim temporary export after its verified artifact transfer
-        continue-on-error: true
+        if: always() && steps.upload.outcome == 'success'
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/edition_cache.py --root "$EDITION_STORAGE" --uploaded "$EDITION_OUTPUTS"
-      - name: Stop only this job's edition builder
+      - name: Stop this job's builder and clean temporary files
         if: always()
+        timeout-minutes: 5
         run: |
-          mapfile -t containers < <(docker ps -aq --filter "label=io.bravion.edition-run=$GITHUB_RUN_ID" --filter "label=io.bravion.edition-target=$EDITION_TARGET")
-          if (( ${#containers[@]} )); then docker stop --time 5 "${containers[@]}"; fi
+          python3 .github/scripts/build_cleanup.py --kind edition --target "$EDITION_TARGET" \
+            --root "$EDITION_STORAGE" --storage "$EDITION_STORAGE/edition-$EDITION_TARGET-$EDITION_FINGERPRINT"
   windows:
     needs: build
     if: startsWith(inputs.target, 'wsl2-')

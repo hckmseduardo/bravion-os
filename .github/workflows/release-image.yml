@@ -92,15 +92,14 @@ jobs:
           compression-level: 0
           retention-days: 7
           overwrite: true
-      - name: Stop this run's builder after cancellation or failure
+      - name: Stop this job's builder and clean temporary files
         if: always()
-        shell: bash
+        timeout-minutes: 5
         run: |
-          mapfile -t containers < <(docker ps -aq \
-            --filter "label=io.bravion.run=$GITHUB_RUN_ID" \
-            --filter "label=io.bravion.attempt=$GITHUB_RUN_ATTEMPT" \
-            --filter "label=io.bravion.target=$IMAGE_TARGET")
-          if (( ${#containers[@]} )); then docker stop --time 5 "${containers[@]}"; fi
+          extra=()
+          if [[ -n "${IMAGE_BUILD_STORAGE:-}" ]]; then extra+=(--storage "$IMAGE_BUILD_STORAGE"); fi
+          python3 "$GITHUB_WORKSPACE/workflow-tools/.github/scripts/build_cleanup.py" \
+            --kind image --target "$IMAGE_TARGET" --root "$IMAGE_STORAGE_ROOT" "${extra[@]}"
 
   publish:
     needs: build

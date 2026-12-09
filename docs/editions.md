@@ -31,6 +31,14 @@ and a public release provide a verified recovery copy. Small audit receipts are
 retained. Native `nightly-*` build disks, the shared source cache, unknown/busy
 directories and tagged/referenced runtime images are preserved.
 
+An always-running final step also stops the exact run/attempt's builder and
+removes its local transfer directory, partial exports and abandoned `work-*`
+overlays after success, failure or cancellation. Intermediate Docker rootfs
+contexts, raw Parallels disks and uncompressed WSL tar files are also disposable;
+the native base can regenerate them on retry. Cleanup requires the edition lock;
+busy storage, symlinks and mounted scratch trees are refused. A completed export
+is kept until upload succeeds. Cleanup failures are reported as job failures.
+
 BuildKit can retain layer caches after an untagged runtime image is removed.
 The manual audited-cache recovery workflow handles only the explicitly proved
 retired ADD/WORKDIR records, with public-image receipts, successful native-job
