@@ -45,3 +45,9 @@ jobs:
         run: |
           printf 'Verified image outputs: %s/%s-%s/outputs\n' \
             "$BRAVION_STORAGE_ROOT" "$BRAVION_RUN_ID" "$BRAVION_TARGET" >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop this job's builder and clean temporary files
+        if: always()
+        timeout-minutes: 5
+        run: |
+          python3 .github/scripts/build_cleanup.py --kind image --target "$BRAVION_TARGET" \
+            --root "$BRAVION_STORAGE_ROOT" --storage "$BRAVION_STORAGE_ROOT/$BRAVION_RUN_ID-$BRAVION_TARGET"

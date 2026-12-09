@@ -74,6 +74,7 @@ def build(target, root, fingerprint, source):
         name = f'bravion-edition-{target}-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}'
         command = ['docker', 'run', '--rm', '--init', '--privileged', '--name', name,
                    '--cpus', '3', '--memory', '5g', '--label', 'io.bravion.edition-run=' + os.environ['GITHUB_RUN_ID'],
+                   '--label', 'io.bravion.edition-attempt=' + os.environ['GITHUB_RUN_ATTEMPT'],
                    '--label', 'io.bravion.edition-target=' + target,
                    '--mount', f'type=bind,src={parent},dst=/base,readonly',
                    '--mount', f'type=bind,src={output},dst=/edition',
