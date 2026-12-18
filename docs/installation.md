@@ -24,4 +24,6 @@ This edition is under construction and has no verified bootable release yet. The
 
 ## Check a new image
 
+For Amazing Chat in Bravion Store or COSMIC Store, including installation on existing images, see the [Amazing Chat guide](amazing-chat.md).
+
 Confirm first-boot account setup, Ethernet/Wi-Fi and DNS, graphical login, keyboard/mouse, extended displays where supported, browser startup, audio input/output, and tool installation from Bravion Store. Report the exact version, architecture, hardware/hypervisor, error, and reproduction steps. Remove credentials and personal data from logs.

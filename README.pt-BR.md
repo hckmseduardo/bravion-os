@@ -29,6 +29,8 @@ O Bravion reúne terminal, editor, navegador e ferramentas de IA em um ambiente 
 
 A Store oferece ferramentas como Codex, Claude Code, Grok Build e VS Code, além de clientes desktop opcionais conforme a disponibilidade dos fornecedores. A instalação não inclui contas, assinaturas ou créditos de API.
 
+Os próximos builds também configuram o repositório Flatpak oficial e assinado do Amazing Chat na COSMIC Store e oferecem o aplicativo na Bravion Store. As duas lojas usam o mesmo pacote e reconhecem a mesma instalação. Veja o [guia do Amazing Chat](docs/amazing-chat.md), incluindo instalação em imagens existentes e atualizações.
+
 ## Plataformas
 
 | Destino | Arquitetura | Situação |

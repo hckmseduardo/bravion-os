@@ -6,6 +6,7 @@ mod tests {
         assert!(tool("curl | sh").is_none());
         assert!(tool("codex").is_some());
         assert!(tool("vscode").is_some());
+        assert!(tool("amazing-chat").is_some());
     }
     #[test]
     fn archive_rejects_traversal_and_absolute_paths() {
@@ -38,6 +39,8 @@ mod tests {
         assert!(catalog_matches(tool("claude").unwrap(), "Terminal", "anthropic"));
         assert!(!catalog_matches(tool("claude").unwrap(), "Desktop", ""));
         assert!(catalog_matches(tool("chatgpt-desktop").unwrap(), "Desktop", "codex"));
+        assert!(catalog_matches(tool("amazing-chat").unwrap(), "Desktop", "amazing ai"));
+        assert!(!catalog_matches(tool("amazing-chat").unwrap(), "Terminal", ""));
     }
     #[test]
     fn installer_permissions_are_scoped_to_the_selected_publisher_package() {
@@ -76,7 +79,8 @@ use std::{fs::{self, File, OpenOptions}, io::{self,Write}, path::{Component, Pat
 use std::os::unix::fs::PermissionsExt;
 
 pub struct Tool { pub id: &'static str, pub name: &'static str, pub package: Option<&'static str>, pub binary: &'static str }
-pub const TOOLS: [Tool; 7] = [
+pub const TOOLS: [Tool; 8] = [
+    Tool{id:"amazing-chat",name:"Amazing Chat",package:None,binary:"amazing-chat-desktop"},
     Tool{id:"codex",name:"Codex · ChatGPT",package:Some("@openai/codex@latest"),binary:"codex"},
     Tool{id:"claude",name:"Claude Code",package:Some("@anthropic-ai/claude-code@latest"),binary:"claude"},
     Tool{id:"grok",name:"Grok Build",package:Some("@xai-official/grok@latest"),binary:"grok"},
@@ -89,6 +93,7 @@ pub fn tool(id: &str) -> Option<&'static Tool> { TOOLS.iter().find(|t|t.id==id) 
 pub struct Info {pub publisher:&'static str,pub description:&'static str,pub initials:&'static str,pub style:&'static str}
 pub fn info(t:&Tool)->Info {
     match t.id {
+        "amazing-chat"=>Info{publisher:"Amazing AI Tools",description:"Chat with AI agents in your workspaces. Official desktop Flatpak, shared with COSMIC Store.",initials:"AI",style:"amazing-chat"},
         "codex"=>Info{publisher:"OpenAI",description:"Work with Codex in your terminal. Read, edit, and test code in your projects.",initials:"C",style:"openai"},
         "claude"=>Info{publisher:"Anthropic",description:"Bring Claude Code to the terminal for coding, debugging, and project work.",initials:"A",style:"anthropic"},
         "grok"=>Info{publisher:"xAI",description:"Use Grok Build from the terminal for interactive coding and development.",initials:"G",style:"xai"},
@@ -147,7 +152,13 @@ pub fn safe_archive(list: &str) -> bool {
         p.components().next().is_some_and(|c|c.as_os_str()=="VSCode-linux-arm64")
     })
 }
-pub fn installed(home: &Path, t: &Tool) -> bool { home.join(".local/bin").join(t.binary).is_file() }
+pub fn installed(home: &Path, t: &Tool) -> bool { if t.id=="amazing-chat" {crate::flatpak::installed()} else {home.join(".local/bin").join(t.binary).is_file()} }
+pub fn desktop_command(home: &Path,t:&Tool)->Result<Command,String> {
+    if t.id=="amazing-chat" {crate::flatpak::launch_command()} else {Ok(Command::new(home.join(".local/bin").join(t.binary)))}
+}
+pub fn install_label(t:&Tool,present:bool)->&'static str {
+    if !present {"Install"} else if t.id=="amazing-chat" {"Verify"} else {"Reinstall"}
+}
 fn vscode_launcher(vm: bool) -> String {
     format!("#!/bin/sh\n# Managed by AI Tools Setup\nexec \"$HOME/.local/share/pi-ai-tools/vscode/bin/code\" --ozone-platform=wayland {}\"$@\"\n",if vm {"--disable-gpu "}else{""})
 }
@@ -171,9 +182,9 @@ pub fn install(home: &Path, id: &str) -> Result<(),String> {
     let logfile=state.join(format!("{}.log",t.id));
     let mut log=OpenOptions::new().create(true).append(true).open(&logfile).map_err(|e|e.to_string())?;
     writeln!(log,"\n=== {} install attempt {} ===",t.name,SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()).map_err(|e|format!("Cannot write installation log: {e}"))?;
-    let result=if t.package.is_some() {run(&mut npm_command(home,t), &log)} else if t.id=="vscode" {install_vscode(home,&log)} else {crate::vendor::install(home,t,&log)};
+    let result=if t.id=="amazing-chat" {crate::flatpak::install(&log)} else if t.package.is_some() {run(&mut npm_command(home,t), &log)} else if t.id=="vscode" {install_vscode(home,&log)} else {crate::vendor::install(home,t,&log)};
     if let Err(e)=result {let tail=fs::read_to_string(&logfile).unwrap_or_default();return Err(format!("{e} {}",error_summary(&tail)));}
-    if !installed(home,t) {return Err("Installer finished but the executable is missing. Retry the installation.".into());}
+    if !installed(home,t) {return Err("Installer finished but the application is missing. Retry the installation.".into());}
     if t.package.is_some() || t.id=="vscode" {run(Command::new(local.join("bin").join(t.binary)).arg("--version"),&log).map_err(|e|format!("Installed files, but verification failed: {e} {}",error_summary(&fs::read_to_string(&logfile).unwrap_or_default())))?;}
     Ok(())
 }
