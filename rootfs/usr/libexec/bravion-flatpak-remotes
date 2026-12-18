@@ -1,6 +1,9 @@
 #!/bin/sh
 # COSMIC applets use user-scoped sources; signed descriptors are bundled offline.
 set -eu
-for remote in flathub cosmic; do
+for remote in flathub cosmic amazing-chat; do
     /usr/bin/flatpak remote-add --user --if-not-exists "$remote" "/usr/share/bravion/flatpak/$remote.flatpakrepo"
 done
+# Refresh discovery without blocking login on network availability.
+/usr/bin/flatpak update --user --appstream amazing-chat || \
+    printf '%s\n' 'Amazing Chat catalog refresh deferred; open COSMIC Store when online.' >&2

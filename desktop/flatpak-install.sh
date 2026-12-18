@@ -2,7 +2,7 @@
 # Inside the image build root; install payloads now, never at first login.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
-for remote in flathub cosmic; do
+for remote in flathub cosmic amazing-chat; do
     flatpak remote-add --system --if-not-exists "$remote" "/usr/share/bravion/flatpak/$remote.flatpakrepo"
 done
 flatpak install --system --noninteractive --assumeyes flathub com.brave.Browser

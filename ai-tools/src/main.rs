@@ -1,5 +1,6 @@
 mod architecture;
 mod core;
+mod flatpak;
 mod gui;
 mod vendor;
 use std::{env,fs::{self,OpenOptions},os::fd::AsRawFd,path::PathBuf};

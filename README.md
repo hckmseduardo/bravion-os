@@ -44,6 +44,8 @@ Current desktop builds include the Brave Flatpak and preconfigured repositories.
 
 The store offers Codex, Claude Code, Grok Build, VS Code, and optional desktop clients. Availability and authentication depend on each publisher. **Installing a client does not include a subscription, API credit, or account.** The store selects ARM64 or AMD64 downloads according to the guest architecture; architecture selection has regression tests. Fresh graphical application installation remains a separate desktop test.
 
+New builds also configure the official signed Amazing Chat Flatpak repository for COSMIC Store and offer Amazing Chat in Bravion Store. Both stores use the same application and installation. See [Amazing Chat installation and updates](docs/amazing-chat.md), including instructions for existing images.
+
 ## Platform status
 
 | Target | Architecture | Current state |
